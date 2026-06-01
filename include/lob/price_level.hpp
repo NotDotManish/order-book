@@ -1,0 +1,86 @@
+#pragma once
+
+#include "lob/types.hpp"
+
+#include <cassert>
+#include <cstddef>
+#include <list>
+
+namespace lob {
+
+// An order resting in the book. Side and price are implied by the level that
+// holds it, so they are not stored per order.
+struct RestingOrder {
+    OrderId id;
+    Qty qty; // remaining (unfilled) quantity, always > 0 while resting
+    Timestamp ts;
+};
+
+// All resting orders at one price on one side, in time priority (FIFO: oldest
+// at the front), plus their aggregate remaining quantity.
+//
+// std::list gives O(1) erase from the middle and iterators that stay valid while
+// other orders are added or removed. The order-ID index stores a Handle to each
+// order, which makes cancel O(1).
+class PriceLevel {
+public:
+    using Container = std::list<RestingOrder>;
+    using Handle = Container::iterator;
+    using const_iterator = Container::const_iterator;
+
+    explicit PriceLevel(Price price) noexcept : price_(price) {}
+
+    // Append at the back of the queue (lowest time priority). O(1).
+    Handle push_back(OrderId id, Qty qty, Timestamp ts) {
+        assert(qty > 0);
+        total_qty_ += qty;
+        return orders_.insert(orders_.end(), RestingOrder{id, qty, ts});
+    }
+
+    // Oldest order: next to trade. Precondition: !empty(). O(1).
+    [[nodiscard]] const RestingOrder& front() const noexcept {
+        assert(!empty());
+        return orders_.front();
+    }
+
+    // Fill `qty` against the front order. Removes it if fully filled and returns
+    // true in that case (the caller then drops it from the ID index).
+    // Precondition: !empty() and 0 < qty <= front().qty. O(1).
+    bool fill_front(Qty qty) noexcept {
+        assert(!empty());
+        RestingOrder& o = orders_.front();
+        assert(qty > 0 && qty <= o.qty);
+        o.qty -= qty;
+        total_qty_ -= qty;
+        if (o.qty == 0) {
+            orders_.pop_front();
+            return true;
+        }
+        return false;
+    }
+
+    // Remove an order from anywhere in the queue (cancel). The handle must belong
+    // to this level; it is invalid afterwards. Returns the removed remaining qty. O(1).
+    Qty erase(Handle h) noexcept {
+        const Qty remaining = h->qty;
+        total_qty_ -= remaining;
+        orders_.erase(h);
+        return remaining;
+    }
+
+    [[nodiscard]] Price price() const noexcept { return price_; }
+    [[nodiscard]] Qty total_qty() const noexcept { return total_qty_; }
+    [[nodiscard]] std::size_t order_count() const noexcept { return orders_.size(); }
+    [[nodiscard]] bool empty() const noexcept { return orders_.empty(); }
+
+    // FIFO iteration (front = oldest), for depth queries and invariant checks.
+    [[nodiscard]] const_iterator begin() const noexcept { return orders_.begin(); }
+    [[nodiscard]] const_iterator end() const noexcept { return orders_.end(); }
+
+private:
+    Price price_;
+    Qty total_qty_ = 0;
+    Container orders_;
+};
+
+} // namespace lob
