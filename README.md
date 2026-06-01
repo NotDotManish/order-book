@@ -1,0 +1,69 @@
+# Low-Latency Limit Order Book and Matching Engine
+
+A C++20 price-time priority matching engine for limit, market and cancel orders, driven by replayed historical exchange data.
+Order intake is decoupled from matching by a lock-free queue, and the engine is exposed to Python to backtest a market-making strategy.
+
+> Work in progress. See [Milestones](#milestones).
+
+## Features
+
+- Price-time priority matching for **limit**, **market** and **cancel** orders
+- Replay of **historical exchange data** (LOBSTER)
+- Order intake decoupled from matching with an **SPSC lock-free queue**
+- **Benchmarked and profiled** for throughput and latency
+- **Python bindings** (pybind11) used to backtest a **market-making strategy** and analyse its profitability and inventory risk
+
+Stack: C++20, CMake, GoogleTest, Google Benchmark, pybind11, Python.
+
+## Architecture
+
+```
+ data source ──► parser ──► OrderMsg ──► [SPSC queue] ──► MatchingEngine ──► OrderBook
+ (CSV / LOBSTER / synthetic)                                    │
+                                                                ▼
+                                                  EventSink: trades, accepts, cancels,
+                                                  rejects, top-of-book ──► logs / metrics / Python
+```
+
+## Milestones
+
+Sub-milestone detail: [docs/ROADMAP.md](docs/ROADMAP.md).
+
+- [ ] M1: Simple engine (v0.1.0)
+- [ ] M2: Correctness (v0.2.0)
+- [ ] M3: Historical replay (v0.3.0)
+- [ ] M4: Performance and the lock-free queue (v0.4.0)
+- [ ] M5: Python and the market-making backtest (v0.5.0)
+- [ ] M6: Polish (v1.0.0)
+
+## Build and run
+
+Requires CMake ≥ 3.24, Ninja and a C++20 compiler (Apple Clang, Clang or GCC).
+
+```sh
+cmake --preset release        # or: debug, asan, tsan
+cmake --build --preset release
+ctest --preset release
+```
+
+Apps (`csv_driver`, `replay_cli`, `pipeline`) and Python setup will be documented here as they land.
+
+## Benchmarks
+
+_Coming in M4._
+
+## Backtest results
+
+_Coming in M5._
+
+## Design decisions
+
+See [docs/DESIGN.md](docs/DESIGN.md).
+
+## Data
+
+Historical data comes from the LOBSTER free samples. Raw data is not redistributed; see [data/README.md](data/README.md).
+
+## Limitations and what I'd add next
+
+_To be written._
