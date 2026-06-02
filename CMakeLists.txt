@@ -67,13 +67,15 @@ if(LOB_SAN_FLAGS)
 endif()
 
 # ---------------------------------------------------------------------------
-# Core library. Header-only placeholder until src/ has translation units;
-# it becomes a STATIC library then.
+# Core library
 # ---------------------------------------------------------------------------
-add_library(lob INTERFACE)
+add_library(lob STATIC
+  src/order_book.cpp
+)
 add_library(lob::lob ALIAS lob)
-target_include_directories(lob INTERFACE ${PROJECT_SOURCE_DIR}/include)
-target_link_libraries(lob INTERFACE lob::options)
+target_include_directories(lob PUBLIC ${PROJECT_SOURCE_DIR}/include)
+# PUBLIC so consumers (apps, tests) get the same standard, warnings and sanitizer flags.
+target_link_libraries(lob PUBLIC lob::options)
 
 # Subdirectories (apps, tests, bench, python) are added in the milestones that populate them.
 

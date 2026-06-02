@@ -21,7 +21,7 @@ Each entry: what was chosen, the alternatives, and the trade-off.
 - `tsan` uses `RelWithDebInfo`. TSan already slows code down 5–15×, and an unoptimised build would make the two-thread stress tests too slow to reach interesting interleavings.
 - `asan` uses `Debug`, with UBSan bundled in and `-fno-sanitize-recover=all`, so any undefined behaviour fails the test instead of printing a message and carrying on.
 - C++20 is required twice: through `CMAKE_CXX_STANDARD` and through `target_compile_features(lob_options INTERFACE cxx_std_20)`. The variable only covers this directory tree. The compile feature travels with the target, so any consumer, such as the pybind11 module or an outside project that pulls this one in with `add_subdirectory`, also compiles as C++20.
-- The core `lob` target is an INTERFACE library until `src/` has translation units. It becomes STATIC then, so callers link `lob::lob` either way.
+- The core `lob` target started as an INTERFACE library and became STATIC in M1.4, when `src/` gained its first translation unit. Callers link `lob::lob` either way.
 
 ### M1.2 Core types and the EventSink interface
 
@@ -53,3 +53,28 @@ Each entry: what was chosen, the alternatives, and the trade-off.
 - `total_qty_` is updated on every change, so depth queries and top-of-book are O(1) rather than a sum over the queue. M2.3 checks it against a recomputed sum.
 - `fill_front` returns whether the front order was removed, so the engine knows to drop that ID from the index. The level itself doesn't know about the index.
 - Handles survive moving the `PriceLevel` (`std::list`'s move keeps its nodes), so storing levels by value in a `std::map` is safe.
+
+### M1.4 OrderBook: sorted levels plus an order-ID index
+
+**Chosen.**
+- Bids are a `std::map<Price, PriceLevel, std::greater<Price>>` and asks a `std::map<Price, PriceLevel, std::less<Price>>`, so the best price on either side is `begin()`.
+- An `std::unordered_map<OrderId, Location>` index stores each resting order's side, price, a `PriceLevel*` and its list `Handle`.
+- The book is passive: it checks preconditions with `assert`, sends no events and does no validation. The engine owns those.
+
+**Complexity** (L = number of price levels on a side)
+- `add` is O(log L) for the map, plus an O(1) average hash insert.
+- `best_bid`, `best_ask` and `top` are O(1).
+- `depth(n)` is O(n).
+- `contains` and `find` are O(1) on average.
+
+**Alternatives.**
+- **One ascending map for both sides, with best bid at `rbegin()`.** Both sides would share an iterator type, so `Location` could store a map iterator. But the bid-side code would be asymmetric (reverse iteration everywhere), which invites off-by-one mistakes. With two comparators, `begin()` means "best" on both sides, and template helpers share the code.
+- **Flat array indexed by tick (`price - min_price`).** O(1) access to any level and cache-friendly. It needs a bounded price range and a scan to find the next best level after one empties. It's the leading M4.8 candidate, since real books cluster near the touch, and the reason the book's interface hides the map.
+- **Sorted `std::vector` of levels.** Cache-friendly, but inserting a level in the middle is O(L). It works well when most activity is near the touch, if the best level is at the back of the vector.
+- **Index storing only `(side, price)`.** Cancel would then need a map lookup, O(log L), to find the level. Storing the `PriceLevel*` makes the cancel path O(1) except when a level empties and has to be erased from the map.
+
+**Trade-offs.**
+- `std::map` is a red-black tree: one heap node per level, plus pointer-chasing. It's simple and correct, and has no price-range assumptions, which suits M1–M3. M4 profiling decides whether it gets replaced.
+- `PriceLevel*` in the index is safe only because `std::map` never moves its nodes and a level is erased only when it's empty, so no index entry can still point to it. M2.3's invariant checker verifies that every index entry's pointer and handle agree with the maps.
+- `depth()` returns a `std::vector`, which allocates. That's fine for queries and snapshots, but it's not for the per-message hot path. That path uses `best_bid()`/`best_ask()`, which don't allocate.
+- `lob` became a STATIC library here (its first `.cpp`). It links `lob::options` PUBLIC, so every consumer gets the same standard, warnings and sanitizer flags. The sanitizer flags have to reach the final link step.
