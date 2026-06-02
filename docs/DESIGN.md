@@ -78,3 +78,26 @@ Each entry: what was chosen, the alternatives, and the trade-off.
 - `PriceLevel*` in the index is safe only because `std::map` never moves its nodes and a level is erased only when it's empty, so no index entry can still point to it. M2.3's invariant checker verifies that every index entry's pointer and handle agree with the maps.
 - `depth()` returns a `std::vector`, which allocates. That's fine for queries and snapshots, but it's not for the per-message hot path. That path uses `best_bid()`/`best_ask()`, which don't allocate.
 - `lob` became a STATIC library here (its first `.cpp`). It links `lob::options` PUBLIC, so every consumer gets the same standard, warnings and sanitizer flags. The sanitizer flags have to reach the final link step.
+
+### M1.5 Limit order matching
+
+**Chosen.**
+- `MatchingEngine::process` validates the message, then matches it.
+- The matching loop takes the best opposite level and fills against its oldest order. It repeats until the incoming quantity is used up, the opposite side is empty, or the best price no longer crosses the limit.
+- Any remainder rests at the limit price, at the back of that level's queue.
+- Trades print at the **resting** order's price.
+- The work is split in two. `OrderBook::fill_best(side, max_qty)` does the mechanics: it fills the front order, drops a fully filled order from the index and erases an emptied level. The engine owns the policy: validation, the crossing test and all events.
+
+**Event order:** a rejected message produces only `on_rejected`. An accepted one produces `on_accepted`, then one `on_trade` per fill in fill order, then `on_top_of_book` if the best bid or ask changed.
+
+**Validation:** quantity ≤ 0 is `InvalidQty`, price ≤ 0 is `InvalidPrice`, and an ID currently resting in the book is `DuplicateId`. A rejected message never changes the book.
+
+**Complexity:** O(F + log L) per limit order, where F is the number of fills. Each fill is O(1): the best level is `begin()`, its oldest order is the list front, and erasing `begin()` from a `std::map` is amortised O(1). The log L comes only from resting the remainder.
+
+**Alternatives and trade-offs.**
+- **Matching inside `OrderBook`.** Fewer calls, but the book would then need to know about sinks and validation. Keeping the book as a "consistent data structure" and the engine as the "rules plus events" layer means a different policy, such as M3's reconstruction mode, can reuse the same book primitives.
+- **Trade price = aggressor's limit or midpoint.** Price-time priority markets print at the resting price: the maker set that price first, and the taker receives any improvement. A buy at 105 against an ask at 100 trades at 100.
+- **One trade event per level instead of per resting order.** Fewer events, but it loses who was filled, which M5's strategy fills and markouts need.
+- **Top-of-book: compare before and after vs track changes inside the loop.** Comparing two `TopOfBook` snapshots costs two O(1) calls per message and can't miss a case. Tracking inside the loop is a micro-optimisation to revisit only if M4 profiling flags it.
+- **Duplicate = "currently resting" vs "ever seen".** Remembering every ID ever seen would also catch reuse of a filled or cancelled ID, but that set grows forever. Real feeds (including LOBSTER) give unique IDs, so the resting check is what's needed to protect the index.
+- **No self-trade prevention.** Out of scope. Noted under "What I'd add next".

@@ -71,6 +71,7 @@ endif()
 # ---------------------------------------------------------------------------
 add_library(lob STATIC
   src/order_book.cpp
+  src/matching_engine.cpp
 )
 add_library(lob::lob ALIAS lob)
 target_include_directories(lob PUBLIC ${PROJECT_SOURCE_DIR}/include)

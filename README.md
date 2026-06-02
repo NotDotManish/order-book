@@ -66,4 +66,5 @@ Historical data comes from the LOBSTER free samples. Raw data is not redistribut
 
 ## Limitations and what I'd add next
 
-_To be written._
+- Self-trade prevention (an order can currently trade against a resting order from the same participant)
+- _More to come as milestones land._
