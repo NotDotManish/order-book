@@ -1,5 +1,7 @@
 #include "lob/matching_engine.hpp"
 
+#include <optional>
+
 namespace lob {
 
 namespace {
@@ -21,8 +23,28 @@ void MatchingEngine::process(const OrderMsg& msg) {
     case MsgType::Market:
         process_market(msg);
         break;
-    case MsgType::Cancel: // M1.7
+    case MsgType::Cancel:
+        process_cancel(msg);
         break;
+    }
+}
+
+void MatchingEngine::process_cancel(const OrderMsg& msg) {
+    const TopOfBook before = book_.top();
+
+    // One hash lookup finds and removes the order; no search of levels or queues.
+    const std::optional<Qty> remaining = book_.cancel(msg.id);
+    if (!remaining) {
+        // Never seen, already filled, already cancelled, or a market order (never rests).
+        sink_.on_rejected(msg, RejectReason::UnknownId);
+        return;
+    }
+    sink_.on_accepted(msg);
+    sink_.on_cancelled(msg.id, *remaining, CancelReason::Requested);
+
+    const TopOfBook after = book_.top();
+    if (after != before) {
+        sink_.on_top_of_book(after);
     }
 }
 

@@ -12,6 +12,7 @@ namespace lob {
 //
 // Event order for one message:
 //   rejected:  on_rejected only (book unchanged)
+//   cancel:    on_accepted, on_cancelled(Requested), then on_top_of_book if changed
 //   accepted:  on_accepted, then on_trade per fill (in fill order),
 //              then on_cancelled(MarketUnfilled) for a market order's unfilled
 //              remainder, then on_top_of_book if the best bid or ask changed.
@@ -27,6 +28,7 @@ public:
 private:
     void process_limit(const OrderMsg& msg);
     void process_market(const OrderMsg& msg);
+    void process_cancel(const OrderMsg& msg);
 
     // Checks shared by limit and market orders. Emits on_rejected and returns
     // false if the message is invalid.

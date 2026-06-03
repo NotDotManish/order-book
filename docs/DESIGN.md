@@ -56,6 +56,8 @@ Each entry: what was chosen, the alternatives, and the trade-off.
 
 ### M1.4 OrderBook: sorted levels plus an order-ID index
 
+> **Revised in M1.7:** both sides now share one map type with a runtime-direction comparator, and the index stores a map iterator instead of `PriceLevel*`. See M1.7 for why. The reasoning below is kept as the M1.4 decision.
+
 **Chosen.**
 - Bids are a `std::map<Price, PriceLevel, std::greater<Price>>` and asks a `std::map<Price, PriceLevel, std::less<Price>>`, so the best price on either side is `begin()`.
 - An `std::unordered_map<OrderId, Location>` index stores each resting order's side, price, a `PriceLevel*` and its list `Handle`.
@@ -116,3 +118,34 @@ Each entry: what was chosen, the alternatives, and the trade-off.
 - **Reject a market order into an empty book** instead of accepting and cancelling it. The message was well-formed; the book just had no liquidity. Accept plus `MarketUnfilled` cancel separates "your message was bad" (`on_rejected`) from "nothing to trade against" (`on_cancelled`). That distinction matters for M5 metrics and M2.4's edge cases.
 - **Allow a market order to reuse a resting ID.** It never enters the index, so the book wouldn't be corrupted. But a trade could then carry the same ID as aggressor and resting order, which makes fill attribution ambiguous. Rejecting is cheap (one hash lookup).
 - **Price protection (collars or a max sweep depth).** Real venues cap how far a market order can sweep, to stop a thin book causing a disastrous fill. That's out of scope and noted under "What I'd add next".
+
+### M1.7 O(1) cancel and ID rejects
+
+**Chosen.**
+- `OrderBook::cancel(id)` does one hash lookup in the index, unlinks the list node, and erases the level by iterator if it's now empty. It returns the remaining quantity, or `nullopt` if the ID isn't resting.
+- In the engine, an unknown ID gets `on_rejected(UnknownId)`. A known one gets `on_accepted`, then `on_cancelled(id, remaining, Requested)`, then `on_top_of_book` if the best bid or ask changed.
+- Duplicate-ID rejects (a new limit or market order whose ID is resting) are unchanged from M1.5/M1.6.
+- **Unknown ID covers every non-resting case:** never seen, already filled, already cancelled, and market orders (which never rest). The engine doesn't keep history to tell these apart.
+
+**Change to M1.4: one map type for both sides.**
+- **Before:** bids used `std::map<…, std::greater>` and asks `std::map<…, std::less>`. Those are distinct types, so their iterators are too, and the index stored a `PriceLevel*`. Cancel was O(1) *until a level emptied*. Then `bids_.erase(price)` had to search the tree, O(log L).
+- **Now:** both sides are `Levels = std::map<Price, PriceLevel, PriceOrder>`, where `PriceOrder{descending}` holds the sort direction as a runtime flag. They share one iterator type, so `Location` stores `{Side, Levels::iterator, Handle}`. Erasing through an iterator is amortised O(1) with no search, so cancel is O(1) average in every case.
+- **Cost:** one branch per key comparison inside the tree, and it predicts perfectly because the flag never changes for a given map. Insertion is still O(log L).
+- **Alternatives considered:**
+  - storing negated prices as bid keys in an ascending map: no branch, but every key on the bid side is a confusing negative number
+  - `std::variant` of the two iterator types: clunky visiting on every cancel
+  - storing both iterator types in `Location`: wastes 8 bytes per order
+  - accepting O(log L) on level-emptying cancels: honest, but it misses the "O(1) cancel" goal for a small, local fix
+- **Side benefit:** the template helpers in `order_book.cpp` are gone, since both sides are now the same type.
+
+**Why cancel is O(1), step by step:**
+1. The `unordered_map` lookup is O(1) average.
+2. `std::list::erase(handle)` relinks two neighbours, O(1).
+3. `total_qty_ -= remaining`, O(1).
+4. If the level is now empty, `std::map::erase(iterator)` is amortised O(1). Rebalancing a red-black tree after erase does at most 3 rotations, plus recolouring that is amortised constant.
+
+All of it rests on the index holding *stable* handles. That's why `std::list` and `std::map` are node-based containers here, and why a level is erased only once it holds no orders.
+
+**Trade-offs.**
+- "O(1) average", not worst case: `unordered_map` has a worst-case O(n) bucket chain under adversarial or colliding keys. Sequential exchange IDs hash well with `std::hash<uint64_t>` (identity on libc++/libstdc++) over a power-of-two or prime bucket count, so this isn't a practical concern here.
+- An open-addressing flat hash map would be faster (no node per entry), but it needs a new dependency or custom code. That's an M4 candidate if the profile shows the index lookup.
