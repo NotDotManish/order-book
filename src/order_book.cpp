@@ -10,13 +10,13 @@ void OrderBook::add(OrderId id, Side side, Price price, Qty qty, Timestamp ts) {
     assert(qty > 0);
 
     // try_emplace constructs PriceLevel(price) only if the level is new.
-    const Levels::iterator lvl = levels(side).try_emplace(price, price).first;
+    const Levels::iterator lvl = levels_mut(side).try_emplace(price, price).first;
     const PriceLevel::Handle h = lvl->second.push_back(id, qty, ts);
     index_.emplace(id, Location{side, lvl, h});
 }
 
 OrderBook::Fill OrderBook::fill_best(Side resting_side, Qty max_qty) {
-    Levels& side = levels(resting_side);
+    Levels& side = levels_mut(resting_side);
     assert(!side.empty());
     assert(max_qty > 0);
 
@@ -44,7 +44,7 @@ std::optional<Qty> OrderBook::cancel(OrderId id) {
 
     const Qty remaining = loc.level->second.erase(loc.handle); // O(1) list unlink
     if (loc.level->second.empty()) {
-        levels(loc.side).erase(loc.level); // O(1) amortised: erase by iterator, no search
+        levels_mut(loc.side).erase(loc.level); // O(1) amortised: erase by iterator, no search
     }
     return remaining;
 }

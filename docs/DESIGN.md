@@ -164,3 +164,25 @@ All of it rests on the index holding *stable* handles. That's why `std::list` an
 - **Negative quantities parse successfully.** The parser checks *syntax*; the engine checks *meaning* (`InvalidQty`). That keeps a single place that decides what's valid, and lets fixture files exercise engine rejects.
 - **Skip bad lines vs abort.** Skipping with a line-numbered error and a non-zero exit shows every problem in one run, and the exit code still fails scripts and CI.
 - **Golden-file test vs GoogleTest assertions.** A golden file checks the whole observable output (event order, formatting, summary) end to end, and it's easy to review in a diff. The downside is that it's brittle to *intentional* format changes, which need the file regenerated and reviewed. Unit tests in M1.9 cover individual behaviours.
+
+### M1.9 Unit tests with GoogleTest
+
+**Chosen.**
+- GoogleTest v1.15.2 via `FetchContent`, pinned by URL **and** SHA-256, so a changed or compromised tarball fails the configure step. It's built with the sanitizer flags, so ASan and TSan see instrumented code everywhere, but *not* with our warning flags, which live on `lob::options` (see M1.1).
+- There's one `lob_tests` binary, and `gtest_discover_tests` registers each `TEST` with ctest. `LOB_BUILD_TESTS` defaults to on only when this is the top-level project.
+- `tests/recording_sink.hpp` is the test-recording `EventSink`. It records every event plus a one-letter-per-event `seq` string (`"ATTCB"`), so tests assert event *order* as well as content. `EngineFixture::setup()` sends the starting orders and then clears the recorder, so each test asserts only on the message under test. `PrintTo` overloads make failures readable (`Trade{aggr=9 BUY, rest=2, 100 x 5}` instead of a byte dump).
+- Test files: one per sub-milestone area (price level, book, limit, market, cancel, parser), 50 tests in all, plus the M1.8 golden test.
+
+**Verifying the tests themselves.** I ran two hand-made bugs ("mutants") against the suite:
+- making crossing strict (`<` instead of `<=`) failed 7 tests
+- not erasing a level once cancel empties it failed 4 tests
+
+Both also broke the golden test. A suite that passes on broken code would show nothing, so this check matters.
+
+**A bug the tests found.** `OrderBook` had a public `levels(Side) const` and a private non-const `levels(Side)`. Overload resolution happens *before* access checking, so code outside the class holding a non-const `OrderBook` picked the private overload and failed to compile. The scratch checks missed it because they only went through `engine.book()`, which is const. The private overload is now `levels_mut`.
+
+**Alternatives and trade-offs.**
+- **Catch2 / doctest vs GoogleTest.** GoogleTest is specified in the brief. It's also the most widely recognised framework, and `gtest_discover_tests` integrates with ctest per test case.
+- **One test binary vs one per file.** One binary links faster and keeps CMake short. Per-test filtering still works through ctest or `--gtest_filter`.
+- **`find_package(GTest)` (system install) vs `FetchContent`.** `FetchContent` needs no system install and pins the exact version, which the brief requires. The cost is a download on the first configure of each preset.
+- **Scratch checks during M1.3–M1.7.** Building the framework last followed the roadmap, but it meant checks were rewritten each step and not committed until now. For future milestones, tests land in the same sub-milestone as the code.
