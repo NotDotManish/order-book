@@ -72,12 +72,17 @@ endif()
 add_library(lob STATIC
   src/order_book.cpp
   src/matching_engine.cpp
+  src/csv_parser.cpp
 )
 add_library(lob::lob ALIAS lob)
 target_include_directories(lob PUBLIC ${PROJECT_SOURCE_DIR}/include)
 # PUBLIC so consumers (apps, tests) get the same standard, warnings and sanitizer flags.
 target_link_libraries(lob PUBLIC lob::options)
 
-# Subdirectories (apps, tests, bench, python) are added in the milestones that populate them.
+# ---------------------------------------------------------------------------
+# Apps and tests. (tests/, bench/, python/ are added in the milestones that populate them.)
+# ---------------------------------------------------------------------------
+enable_testing()
+add_subdirectory(apps)
 
 message(STATUS "lob ${PROJECT_VERSION} | build type: ${CMAKE_BUILD_TYPE} | sanitizer: '${LOB_SANITIZER}'")

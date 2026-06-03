@@ -1,0 +1,28 @@
+#1 BOOK   bid - | ask 10100 x 50
+#2 BOOK   bid - | ask 10100 x 80
+#4 BOOK   bid 9900 x 25 | ask 10100 x 80
+#6 TRADE  aggressor=6 BUY resting=1 price=10100 qty=50
+#6 TRADE  aggressor=6 BUY resting=2 price=10100 qty=10
+#6 BOOK   bid 9900 x 25 | ask 10100 x 20
+#8 TRADE  aggressor=8 BUY resting=2 price=10100 qty=20
+#8 TRADE  aggressor=8 BUY resting=3 price=10200 qty=40
+#8 BOOK   bid 10200 x 10 | ask 10300 x 15
+#9 TRADE  aggressor=9 SELL resting=8 price=10200 qty=10
+#9 TRADE  aggressor=9 SELL resting=4 price=9900 qty=25
+#9 TRADE  aggressor=9 SELL resting=5 price=9800 qty=15
+#9 BOOK   bid 9800 x 45 | ask 10300 x 15
+#10 CANCEL id=5 remaining=45 reason=REQUESTED
+#10 BOOK   bid - | ask 10300 x 15
+#11 REJECT CANCEL id=5 reason=UNKNOWN_ID
+#12 REJECT LIMIT id=7 reason=DUPLICATE_ID
+#13 REJECT LIMIT id=10 reason=INVALID_QTY
+#14 REJECT LIMIT id=11 reason=INVALID_PRICE
+#15 TRADE  aggressor=12 BUY resting=7 price=10300 qty=15
+#15 CANCEL id=12 remaining=25 reason=MARKET_UNFILLED
+#15 BOOK   bid - | ask -
+#16 BOOK   bid 9950 x 10 | ask -
+
+Summary: messages=16 trades=8 volume=185 cancels=2 rejects=4 parse_errors=0 resting=1
+Final book (top 5 levels)
+  BID                    ASK
+  9950 x 10

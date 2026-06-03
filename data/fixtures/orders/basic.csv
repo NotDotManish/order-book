@@ -1,0 +1,28 @@
+# Hand-written order file for csv_driver. Prices are integer ticks.
+# Expected output: basic.expected (checked by the csv_driver.basic ctest).
+type,id,side,price,qty
+# --- build a book: asks 10100 (1, then 2), 10200 (3); bids 9900 (4), 9800 (5)
+L,1,S,10100,50
+L,2,S,10100,30
+L,3,S,10200,40
+L,4,B,9900,25
+L,5,B,9800,60
+# --- buy limit crosses one level: fills 1 fully, 2 partially (2 keeps its place)
+L,6,B,10150,60
+# --- new ask behind the touch: no top-of-book change
+L,7,S,10300,15
+# --- buy limit sweeps 10100 and 10200, remainder 10 rests as the new best bid
+L,8,B,10200,70
+# --- market sell sweeps bids 10200 -> 9900 -> 9800, price-time order
+M,9,S,,50
+# --- cancel the partly filled 5 (45 left); bid side empties
+C,5
+# --- rejects: cancel twice, duplicate resting id, zero qty, zero price
+C,5
+L,7,B,9000,5
+L,10,B,9000,0
+L,11,B,0,5
+# --- market buy larger than the book: fills 7, remainder cancelled, never rests
+M,12,B,,40
+# --- book is empty again; one bid rests
+L,13,B,9950,10

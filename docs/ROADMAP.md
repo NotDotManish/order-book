@@ -10,7 +10,7 @@ Progress is tracked by milestone only.
 - [x] M1.5 Limit order matching: price-time priority, partial fills, multi-level sweep, remainder rests
 - [x] M1.6 Market orders: sweep until filled or book empty; unfilled remainder is cancelled (never rests)
 - [x] M1.7 O(1) cancel via the ID index; clean rejects for unknown or duplicate IDs
-- [ ] M1.8 `csv_driver` app: reads orders from CSV, prints trades and top of book
+- [x] M1.8 `csv_driver` app: reads orders from CSV, prints trades and top of book
 - [ ] M1.9 GoogleTest set up, with unit tests for M1.3–M1.7
 
 **Done when:** hand-written order files produce the correct trades and all tests pass.

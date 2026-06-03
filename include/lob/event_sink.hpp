@@ -3,6 +3,7 @@
 #include "lob/types.hpp"
 
 #include <cstdint>
+#include <string_view>
 
 namespace lob {
 
@@ -17,6 +18,30 @@ enum class CancelReason : std::uint8_t {
     Requested = 0,      // explicit Cancel message
     MarketUnfilled = 1, // remainder of a market order once the opposite side is exhausted
 };
+
+[[nodiscard]] constexpr std::string_view to_string(RejectReason r) noexcept {
+    switch (r) {
+    case RejectReason::DuplicateId:
+        return "DUPLICATE_ID";
+    case RejectReason::UnknownId:
+        return "UNKNOWN_ID";
+    case RejectReason::InvalidQty:
+        return "INVALID_QTY";
+    case RejectReason::InvalidPrice:
+        return "INVALID_PRICE";
+    }
+    return "?";
+}
+
+[[nodiscard]] constexpr std::string_view to_string(CancelReason r) noexcept {
+    switch (r) {
+    case CancelReason::Requested:
+        return "REQUESTED";
+    case CancelReason::MarketUnfilled:
+        return "MARKET_UNFILLED";
+    }
+    return "?";
+}
 
 // Best price and total quantity on one side. qty == 0 means the side is empty
 // (price is then meaningless).
