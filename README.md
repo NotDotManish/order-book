@@ -48,6 +48,12 @@ ctest --preset release
 
 `ctest` runs the GoogleTest unit tests (`tests/`) and the `csv_driver` golden-output test. GoogleTest is fetched automatically on first configure. Pass `-DLOB_BUILD_TESTS=OFF` to skip it.
 
+The randomised differential test (engine vs a naive reference, compared after every message) runs 720k messages by default. `LOB_DIFF_SCALE` multiplies that:
+
+```sh
+LOB_DIFF_SCALE=10 ctest --preset release -R Differential   # 7.2M messages
+```
+
 ### csv_driver
 
 Runs a hand-written order file through the engine and prints trades, cancels, rejects and top-of-book changes:
@@ -85,5 +91,6 @@ Historical data comes from the LOBSTER free samples. Raw data is not redistribut
 ## Limitations and what I'd add next
 
 - Self-trade prevention (an order can currently trade against a resting order from the same participant)
+- Coverage-guided fuzzing (libFuzzer) of the engine against the reference implementation
 - Market-order price protection (collars or a maximum sweep depth); market orders currently sweep the whole opposite side
 - _More to come as milestones land._

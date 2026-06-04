@@ -17,7 +17,7 @@ Progress is tracked by milestone only.
 
 ## M2: Correctness (v0.2.0)
 - [x] M2.1 Naive reference implementation (vectors and linear scans, obviously correct)
-- [ ] M2.2 Randomised differential test: seeded random order streams; trades and book state must match the reference exactly
+- [x] M2.2 Randomised differential test: seeded random order streams; trades and book state must match the reference exactly
 - [ ] M2.3 Invariant checker: book never crossed after matching, quantity conservation, FIFO within each level, index consistent with book
 - [ ] M2.4 Edge cases: cancel a partly filled order, unknown ID, duplicate ID, zero/negative quantity, market order into an empty book
 
