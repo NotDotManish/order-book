@@ -49,7 +49,7 @@ void MatchingEngine::process_cancel(const OrderMsg& msg) {
 }
 
 bool MatchingEngine::validate_new(const OrderMsg& msg) {
-    if (msg.qty <= 0) {
+    if (msg.qty <= 0 || msg.qty > kMaxOrderQty) {
         sink_.on_rejected(msg, RejectReason::InvalidQty);
         return false;
     }

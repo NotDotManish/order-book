@@ -10,7 +10,7 @@
 //
 // Spec it implements (must match MatchingEngine exactly):
 //   New order (limit or market):
-//     qty <= 0                        -> reject InvalidQty
+//     qty <= 0 or qty > kMaxOrderQty  -> reject InvalidQty
 //     limit and price <= 0            -> reject InvalidPrice
 //     id already resting              -> reject DuplicateId
 //     else: accepted; trade against the best opposite order while qty remains and
@@ -133,7 +133,7 @@ private:
     }
 
     void new_order(const OrderMsg& m) {
-        if (m.qty <= 0) {
+        if (m.qty <= 0 || m.qty > kMaxOrderQty) {
             sink_.on_rejected(m, RejectReason::InvalidQty);
             return;
         }

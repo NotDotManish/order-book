@@ -30,7 +30,7 @@ Stack: C++20, CMake, GoogleTest, Google Benchmark, pybind11, Python.
 Sub-milestone detail: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 - [x] M1: Simple engine (v0.1.0)
-- [ ] M2: Correctness (v0.2.0)
+- [x] M2: Correctness (v0.2.0)
 - [ ] M3: Historical replay (v0.3.0)
 - [ ] M4: Performance and the lock-free queue (v0.4.0)
 - [ ] M5: Python and the market-making backtest (v0.5.0)
@@ -66,7 +66,7 @@ cat orders.csv | ./build/release/apps/csv_driver -
 Format: one order per line, `type,id,side,price,qty[,ts]`.
 - `type` is `L`, `M` or `C` (or `LIMIT`, `MARKET`, `CANCEL`).
 - `side` is `B` or `S`.
-- `price` is in integer ticks.
+- `price` is in integer ticks. Quantities must be between 1 and 10⁹ (`kMaxOrderQty`); anything else is rejected.
 - Fields a type doesn't use may be left empty, e.g. `M,9,S,,50` or `C,5`.
 - `#` starts a comment.
 
