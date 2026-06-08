@@ -28,6 +28,7 @@ add_executable(lob_tests
   differential_test.cpp
   invariants_test.cpp
   edge_cases_test.cpp
+  itch_framing_test.cpp
 )
 target_link_libraries(lob_tests PRIVATE lob::lob GTest::gtest_main)
 target_compile_definitions(lob_tests PRIVATE LOB_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/data/fixtures")

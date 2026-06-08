@@ -24,14 +24,16 @@ Progress is tracked by milestone only.
 **Done when:** millions of random messages run with zero mismatches, and the tests pass under ASan.
 
 ## M3: Historical replay (v0.3.0)
-- [ ] M3.1 Dataset: LOBSTER free sample; download steps in `data/README.md`; only a tiny fixture slice committed
-- [ ] M3.2 LOBSTER message parser into `OrderMsg`
-- [ ] M3.3 Replay mapping: reconstruction mode and matching mode; handle orders that predate the file
-- [ ] M3.4 Validation against LOBSTER orderbook snapshots after every message (top N levels), with a mismatch report
-- [ ] M3.5 `replay_cli` app with stats: messages per type, trades, mismatches, final book
-- [ ] M3.6 Tests on the committed fixture slice
+> Dataset switched from LOBSTER to Nasdaq TotalView-ITCH 5.0 (see `data/README.md` and DESIGN M3.1).
 
-**Done when:** a full sample day replays in both modes, and top-of-book matches the snapshots (known exceptions documented).
+- [x] M3.1 Dataset: Nasdaq ITCH 5.0 sample day; download steps in `data/README.md`; framing reader and `itch_extract`; hand-written ITCH fixture (no real bytes committed)
+- [ ] M3.2 ITCH message decoder into `OrderMsg` (add, execute, partial cancel, delete, replace)
+- [ ] M3.3 Replay mapping: reconstruction mode and matching mode; document any unresolvable orders
+- [ ] M3.4 Validation: invariants after every message, references resolve, matching-mode trades equal feed executions; mismatch report
+- [ ] M3.5 `replay_cli` app with stats: messages per type, trades, mismatches, final book
+- [ ] M3.6 Tests on the committed hand-written ITCH fixture
+
+**Done when:** a full sample day for one symbol replays in both modes with zero invariant violations and matching-mode trades equal to feed executions (known exceptions documented).
 
 ## M4: Performance and the lock-free queue (v0.4.0)
 - [ ] M4.1 Google Benchmark: single-threaded throughput baseline on replay data plus synthetic stress
