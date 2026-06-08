@@ -64,7 +64,7 @@ cat orders.csv | ./build/release/apps/csv_driver -
 ```
 
 Format: one order per line, `type,id,side,price,qty[,ts]`.
-- `type` is `L`, `M` or `C` (or `LIMIT`, `MARKET`, `CANCEL`).
+- `type` is `L`, `M`, `C` or `R` (or `LIMIT`, `MARKET`, `CANCEL`, `REDUCE`). `R,id,,,qty` removes `qty` from a resting order, keeping its place in the queue.
 - `side` is `B` or `S`.
 - `price` is in integer ticks. Quantities must be between 1 and 10⁹ (`kMaxOrderQty`); anything else is rejected.
 - Fields a type doesn't use may be left empty, e.g. `M,9,S,,50` or `C,5`.

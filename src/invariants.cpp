@@ -103,9 +103,12 @@ void ConservationChecker::begin(const OrderMsg& msg, const OrderBook& book) {
     if (const OrderBook::Location* loc = book.find(msg.id)) {
         cancel_target_qty_ = loc->handle->qty;
         cancel_target_side_ = loc->side;
+        cancel_target_seq_ = loc->handle->seq;
     }
     accepted_ = rejected_ = 0;
-    traded_ = cancelled_requested_ = market_unfilled_ = 0;
+    traded_ = cancelled_requested_ = market_unfilled_ = reduced_ = 0;
+    reduce_events_ = 0;
+    reduce_reported_remaining_ = -1;
     last_trade_price_.reset();
     error_.reset();
 }
@@ -164,6 +167,18 @@ void ConservationChecker::on_rejected(const OrderMsg& msg, RejectReason reason) 
     }
 }
 
+void ConservationChecker::on_reduced(OrderId id, Qty reduced_by, Qty remaining) {
+    if (id != msg_.id) {
+        note("reduce event for " + u(id) + " while processing " + u(msg_.id));
+    }
+    reduced_ += reduced_by;
+    ++reduce_events_;
+    reduce_reported_remaining_ = remaining;
+    if (down_) {
+        down_->on_reduced(id, reduced_by, remaining);
+    }
+}
+
 void ConservationChecker::on_top_of_book(const TopOfBook& top) {
     if (down_) {
         down_->on_top_of_book(top);
@@ -184,8 +199,8 @@ std::optional<std::string> ConservationChecker::end(const OrderBook& book) {
                " accepts and " + s(rejected_) + " rejects";
     }
     if (rejected_ == 1) {
-        if (traded_ != 0 || cancelled_requested_ != 0 || market_unfilled_ != 0) {
-            return what + "rejected message still traded or cancelled";
+        if (traded_ != 0 || cancelled_requested_ != 0 || market_unfilled_ != 0 || reduce_events_ != 0) {
+            return what + "rejected message still traded, cancelled or reduced";
         }
         if (after != before_ || book.order_count() != count_before_) {
             return what + "rejected message changed the book";
@@ -197,8 +212,8 @@ std::optional<std::string> ConservationChecker::end(const OrderBook& book) {
     case MsgType::Limit: {
         const OrderBook::Location* loc = book.find(msg_.id);
         const Qty rested = loc ? loc->handle->qty : 0;
-        if (cancelled_requested_ != 0 || market_unfilled_ != 0) {
-            return what + "limit order produced a cancel event";
+        if (cancelled_requested_ != 0 || market_unfilled_ != 0 || reduce_events_ != 0) {
+            return what + "limit order produced a cancel or reduce event";
         }
         if (msg_.qty != traded_ + rested) {
             return what + "qty " + s(msg_.qty) + " != traded " + s(traded_) + " + rested " + s(rested);
@@ -222,8 +237,8 @@ std::optional<std::string> ConservationChecker::end(const OrderBook& book) {
         if (book.contains(msg_.id)) {
             return what + "market order rested";
         }
-        if (cancelled_requested_ != 0) {
-            return what + "market order produced a requested cancel";
+        if (cancelled_requested_ != 0 || reduce_events_ != 0) {
+            return what + "market order produced a requested cancel or reduce";
         }
         if (msg_.qty != traded_ + market_unfilled_) {
             return what + "qty " + s(msg_.qty) + " != traded " + s(traded_) + " + unfilled " +
@@ -245,6 +260,9 @@ std::optional<std::string> ConservationChecker::end(const OrderBook& book) {
         if (traded_ != 0 || market_unfilled_ != 0) {
             return what + "cancel produced trades or a market cancel";
         }
+        if (reduce_events_ != 0) {
+            return what + "cancel produced a reduce event";
+        }
         if (cancelled_requested_ != *cancel_target_qty_) {
             return what + "cancelled " + s(cancelled_requested_) + " but " + s(*cancel_target_qty_) +
                    " was resting";
@@ -254,6 +272,41 @@ std::optional<std::string> ConservationChecker::end(const OrderBook& book) {
         }
         const Side cs = cancel_target_side_;
         if (after[idx(cs)] != before_[idx(cs)] - cancelled_requested_ ||
+            after[idx(opposite(cs))] != before_[idx(opposite(cs))]) {
+            return what + "side totals not conserved";
+        }
+        break;
+    }
+    case MsgType::Reduce: {
+        if (!cancel_target_qty_) {
+            return what + "accepted a reduce for an order that was not resting";
+        }
+        if (traded_ != 0 || cancelled_requested_ != 0 || market_unfilled_ != 0) {
+            return what + "reduce produced trades or cancels";
+        }
+        if (reduce_events_ != 1 || reduced_ != msg_.qty) {
+            return what + "expected one reduce event of " + s(msg_.qty) + ", got " +
+                   s(reduce_events_) + " totalling " + s(reduced_);
+        }
+        const Qty expected = *cancel_target_qty_ - msg_.qty;
+        if (reduce_reported_remaining_ != expected) {
+            return what + "reported remaining " + s(reduce_reported_remaining_) + " != " +
+                   s(expected);
+        }
+        const OrderBook::Location* loc = book.find(msg_.id);
+        if (expected == 0 && loc != nullptr) {
+            return what + "order still resting after reducing to zero";
+        }
+        if (expected > 0) {
+            if (loc == nullptr || loc->handle->qty != expected) {
+                return what + "order missing or wrong qty after reduce";
+            }
+            if (loc->handle->seq != cancel_target_seq_) {
+                return what + "reduce changed the order's queue position";
+            }
+        }
+        const Side cs = cancel_target_side_;
+        if (after[idx(cs)] != before_[idx(cs)] - msg_.qty ||
             after[idx(opposite(cs))] != before_[idx(opposite(cs))]) {
             return what + "side totals not conserved";
         }

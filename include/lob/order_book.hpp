@@ -65,6 +65,11 @@ public:
     // resting. Erases the level if it becomes empty. O(1) average.
     std::optional<Qty> cancel(OrderId id);
 
+    // Shrink a resting order by `by`, keeping its time priority. Returns the
+    // remaining qty (0: the order left the book), or nullopt if `id` is not
+    // resting. Precondition: 0 < by <= remaining. O(1) average.
+    std::optional<Qty> reduce(OrderId id, Qty by);
+
     // Best level on each side; BookLevel::empty() if that side has no orders. O(1).
     [[nodiscard]] BookLevel best_bid() const noexcept { return best_of(bids_); }
     [[nodiscard]] BookLevel best_ask() const noexcept { return best_of(asks_); }

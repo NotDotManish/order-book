@@ -9,8 +9,8 @@ namespace lob {
 
 enum class RejectReason : std::uint8_t {
     DuplicateId = 0,  // new order reuses an ID that is live in the book
-    UnknownId = 1,    // cancel for an ID not resting in the book
-    InvalidQty = 2,   // qty <= 0 or qty > kMaxOrderQty
+    UnknownId = 1,    // cancel/reduce for an ID not resting in the book
+    InvalidQty = 2,   // qty <= 0 or qty > kMaxOrderQty; reduce by more than remains
     InvalidPrice = 3, // limit price <= 0
 };
 
@@ -76,6 +76,9 @@ public:
     virtual void on_trade(const Trade& /*trade*/) {}
     // Order left the book (or never rested) with `remaining` unfilled.
     virtual void on_cancelled(OrderId /*id*/, Qty /*remaining*/, CancelReason /*reason*/) {}
+    // Resting order shrank by `reduced_by` (partial cancel) and keeps its queue
+    // position; `remaining == 0` means it has left the book.
+    virtual void on_reduced(OrderId /*id*/, Qty /*reduced_by*/, Qty /*remaining*/) {}
     // Message was invalid; book state is unchanged.
     virtual void on_rejected(const OrderMsg& /*msg*/, RejectReason /*reason*/) {}
     // Best bid/ask changed (price or quantity) as a result of the last message.

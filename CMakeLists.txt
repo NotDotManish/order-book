@@ -76,6 +76,7 @@ add_library(lob STATIC
   src/csv_parser.cpp
   src/invariants.cpp
   src/itch_framing.cpp
+  src/itch_decoder.cpp
 )
 add_library(lob::lob ALIAS lob)
 target_include_directories(lob PUBLIC ${PROJECT_SOURCE_DIR}/include)

@@ -65,6 +65,20 @@ public:
         return false;
     }
 
+    // Shrink an order in place by `by` (partial cancel); it keeps its queue
+    // position. Removes it if it reaches zero; the handle is then invalid.
+    // Returns the remaining qty. Precondition: 0 < by <= h->qty. O(1).
+    Qty reduce(Handle h, Qty by) noexcept {
+        assert(by > 0 && by <= h->qty);
+        h->qty -= by;
+        total_qty_ -= by;
+        const Qty remaining = h->qty;
+        if (remaining == 0) {
+            orders_.erase(h);
+        }
+        return remaining;
+    }
+
     // Remove an order from anywhere in the queue (cancel). The handle must belong
     // to this level; it is invalid afterwards. Returns the removed remaining qty. O(1).
     Qty erase(Handle h) noexcept {

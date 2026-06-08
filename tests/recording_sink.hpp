@@ -20,6 +20,13 @@ struct CancelEvent {
     friend bool operator==(const CancelEvent&, const CancelEvent&) = default;
 };
 
+struct ReduceEvent {
+    OrderId id;
+    Qty reduced_by;
+    Qty remaining;
+    friend bool operator==(const ReduceEvent&, const ReduceEvent&) = default;
+};
+
 struct RejectEvent {
     OrderId id;
     RejectReason reason;
@@ -27,13 +34,15 @@ struct RejectEvent {
 };
 
 // Records events in order. `seq` has one letter per event so tests can assert
-// event ordering compactly: A=accepted T=trade C=cancelled R=rejected B=top-of-book.
+// event ordering compactly: A=accepted T=trade C=cancelled X=reduced R=rejected
+// B=top-of-book.
 class RecordingSink final : public EventSink {
 public:
     std::string seq;
     std::vector<OrderId> accepted;
     std::vector<Trade> trades;
     std::vector<CancelEvent> cancels;
+    std::vector<ReduceEvent> reduces;
     std::vector<RejectEvent> rejects;
     std::vector<TopOfBook> tops;
 
@@ -48,6 +57,10 @@ public:
     void on_cancelled(OrderId id, Qty remaining, CancelReason why) override {
         seq += 'C';
         cancels.push_back({id, remaining, why});
+    }
+    void on_reduced(OrderId id, Qty by, Qty remaining) override {
+        seq += 'X';
+        reduces.push_back({id, by, remaining});
     }
     void on_rejected(const OrderMsg& m, RejectReason why) override {
         seq += 'R';
@@ -101,6 +114,9 @@ inline void PrintTo(const Trade& t, std::ostream* os) {
 }
 inline void PrintTo(const CancelEvent& c, std::ostream* os) {
     *os << "Cancel{" << c.id << ", rem=" << c.remaining << ", " << to_string(c.reason) << "}";
+}
+inline void PrintTo(const ReduceEvent& r, std::ostream* os) {
+    *os << "Reduce{" << r.id << ", by=" << r.reduced_by << ", rem=" << r.remaining << "}";
 }
 inline void PrintTo(const RejectEvent& r, std::ostream* os) {
     *os << "Reject{" << r.id << ", " << to_string(r.reason) << "}";
