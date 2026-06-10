@@ -24,3 +24,16 @@ add_test(NAME itch_extract.basic
     -DEXPECTED=${LOB_ITCH_FIXTURES}/basic_session_TEST.itch
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/itch_extract_basic.out
     -P ${PROJECT_SOURCE_DIR}/cmake/stdin_golden_test.cmake)
+
+add_executable(replay_cli replay_cli.cpp)
+target_link_libraries(replay_cli PRIVATE lob::lob)
+
+# Golden test: both replay modes on the hand-written ITCH fixture.
+add_test(NAME replay_cli.basic
+  COMMAND ${CMAKE_COMMAND}
+    -DEXE=$<TARGET_FILE:replay_cli>
+    "-DARGS=${LOB_ITCH_FIXTURES}/basic_session.itch;--symbol;TEST;--mode;both;--check;strict"
+    -DEXPECTED=${LOB_ITCH_FIXTURES}/basic_session.replay.expected
+    -P ${PROJECT_SOURCE_DIR}/cmake/golden_test.cmake)
+add_test(NAME replay_cli.usage COMMAND replay_cli --mode sideways)
+set_tests_properties(replay_cli.usage PROPERTIES WILL_FAIL TRUE)
