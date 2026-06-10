@@ -95,4 +95,6 @@ These are aggregate statistics from the sample day, not the data itself.
 
 `fixtures/itch/basic_session.itch` (915 bytes, 30 messages) is a short invented session for symbol `TEST`. It has adds with and without MPID, executions with and without a price, a partial cancel, a delete, a replace, a halt and resume, hidden, cross and broken trades, plus a second symbol (`OTHR`) and unrelated message types that a replay must ignore. The expected book after each step is commented in the script. `basic_session_TEST.itch` is the expected output of `itch_extract TEST` and is checked byte for byte by a ctest.
 
-Regenerate both with `python3 data/fixtures/itch/make_fixtures.py`. The script uses only the Python standard library.
+`priority_session.itch` (388 bytes, 13 messages, symbol `PRIO`) contains two executions that visible price-time priority does not explain: one of an order that is not first in its queue, one of an order that is not at the best price. It is the committed example of the known exception that real days show, and `replay_cli` must list both as priority exceptions while exiting 0 (golden ctest `replay_cli.priority_exceptions`).
+
+Regenerate all three with `python3 data/fixtures/itch/make_fixtures.py`. The script uses only the Python standard library.

@@ -31,7 +31,7 @@ Sub-milestone detail: [docs/ROADMAP.md](docs/ROADMAP.md).
 
 - [x] M1: Simple engine (v0.1.0)
 - [x] M2: Correctness (v0.2.0)
-- [ ] M3: Historical replay (v0.3.0)
+- [x] M3: Historical replay (v0.3.0)
 - [ ] M4: Performance and the lock-free queue (v0.4.0)
 - [ ] M5: Python and the market-making backtest (v0.5.0)
 - [ ] M6: Polish (v1.0.0)
@@ -46,7 +46,7 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-`ctest` runs the GoogleTest unit tests (`tests/`) and the `csv_driver` golden-output test. GoogleTest is fetched automatically on first configure. Pass `-DLOB_BUILD_TESTS=OFF` to skip it.
+`ctest` runs the GoogleTest unit tests (`tests/`) and the golden-output tests for `csv_driver`, `itch_extract` and `replay_cli` on the committed fixtures. GoogleTest is fetched automatically on first configure. Pass `-DLOB_BUILD_TESTS=OFF` to skip it.
 
 The randomised differential test (engine vs a naive reference, compared after every message) runs 720k messages by default. `LOB_DIFF_SCALE` multiplies that:
 
