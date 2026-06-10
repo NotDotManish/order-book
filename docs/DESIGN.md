@@ -418,3 +418,58 @@ That rules out both committing a fixture slice and publishing replay benchmarks 
 - **Limit orders at R's price, instead of market orders.** These are closer to a real marketable limit, but if FIFO disagreed, the remainder would rest and pollute the book.
 - **Always let the engine match, even when R isn't first.** That's purer, but it diverges permanently from Nasdaq's book at the first exception, so later numbers stop meaning anything.
 - **Repair the book after a wrong trade instead of predicting.** The engine has no undo, and rebuilding is expensive and complex. The front-of-queue check is O(1).
+
+### M3.4 Replay validation and the mismatch report
+
+**Chosen.** ITCH has no snapshot files to compare against, so validation is by **properties that must hold**. Each runs at the cheapest frequency that still pins a problem to the message that caused it.
+
+| Check | Frequency | Cost | What a failure means |
+|---|---|---|---|
+| Best bid < best ask | every symbol message | O(1) | the engine left a crossed or locked book |
+| Every engine reject is an issue | every message | free | a feed execute/cancel/delete/replace referred to an unknown order, or to more shares than it holds |
+| Replace of an unknown order | every `U` | free | same, for replaces |
+| No engine trades in reconstruction mode | every message | free | the feed's book crossed, or a price or side was decoded wrongly |
+| Engine trade = feed execution | every execution (matching mode) | O(1) | an engine matching bug |
+| Full `check_book` | every N messages (default 10,000) and in `finish()` | O(orders) | FIFO, totals or index broken |
+| `ConservationChecker` | optional, every engine operation | O(levels) | an operation's effect on quantities was wrong |
+
+**Not `check_book` after every message:** at AAPL's peak of about 42,000 resting orders over 1.67M messages, that's roughly 7×10¹⁰ steps. The O(1) checks plus per-operation conservation catch errors at the message that causes them, and the periodic full check confirms the structure. `book_check_every = 1` is available when a failure needs pinpointing; the fixture tests use it.
+
+**Issue model.** Every issue has an `IssueKind`, counted per kind, with the first 20 kept in detail: time, message type, reference, description. Kinds split into:
+- **violations:** something is wrong in our code or the data, and the count must be 0.
+  - *engine reject*: the reference doesn't resolve
+  - *unresolved replace*
+  - *reconstruction trade*
+  - *crossed book*
+  - *book invariant*
+  - *conservation*
+  - *trade mismatch*
+- **priority exceptions:** exchange behaviour outside visible price-time priority (not resting / not at best price / not first in queue). These are reported and explained in M3.3, not counted as errors.
+
+`print_report(FILE*, replayer)` writes the summary (message counts by type, engine totals, final book), the matching results, the checks run, violations by kind, and the first issues.
+
+**Design notes.**
+- The conservation checker sits in the sink chain (engine → checker → tap → downstream) **only when enabled**; the engine's sink is chosen at construction. Disabled, it costs nothing.
+- Rejects are captured per engine message by the tap and attributed to the feed message that caused them, so the report shows "D ref 99: CANCEL rejected: UNKNOWN_ID" rather than an anonymous count.
+- `finish()` runs the final full check. The book's end state is the strongest single check of a whole day.
+
+**Result: the AAPL sample day, maximum practical validation** (conservation on every operation, full check every 10,000 messages and at the end), each mode in about 195 s:
+
+| | Reconstruction | Matching |
+|---|---|---|
+| Symbol messages / engine operations | 1,668,775 / 1,779,560 | 1,668,775 / 1,779,560 |
+| Checks run: cross / full book / conservation | 1,668,775 / 167 / 1,779,560 | same |
+| Engine rejects | 0 | 0 |
+| Engine trades | 0 | 88,621 (all exact matches) |
+| **Violations** | **0** | **0** |
+| Priority exceptions (not violations) | – | 1,114 not first in queue |
+| Final book | empty | empty |
+
+**Tests.**
+- The fixture in both modes with **every** check on **every** message: zero issues, and the check counts add up.
+- Hand-built inconsistent feeds, each landing in the right category: an execution larger than what rests, a delete of an unknown order, a replace of an unknown order, a crossing add in reconstruction mode.
+- Report content, and the violation/exception split.
+
+**Alternatives.**
+- **Exceptions or aborting on the first violation.** Useful when debugging, but a validation run should report *everything*: counts per kind plus the first examples.
+- **Recompute the book from scratch with the reference engine and compare.** The O(n) reference would take hours on 1.7M messages with a 42k-order book; invariants scale.
