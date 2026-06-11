@@ -97,11 +97,20 @@ Options:
 
 The exit status is 0 only if there are no violations.
 
+### Benchmarks
+
+```sh
+./build/release/bench/engine_bench                        # all; Replay/* needs data/raw/itch/AAPL.itch
+./build/release/bench/engine_bench --benchmark_filter=Synthetic
+```
+
+Pass `-DLOB_BUILD_BENCHMARKS=OFF` to skip fetching Google Benchmark (it is already off in the asan/tsan presets).
+
 `pipeline` and the Python setup will be documented here as they land.
 
 ## Benchmarks
 
-_Coming in M4._
+Single-threaded baseline (Apple M2, Release): a full Nasdaq ITCH day for AAPL (1.78M engine messages) is matched in 0.17 s, **93 ns per message (10.7M msg/s)**. Synthetic stress and method: [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Latency percentiles and the before/after optimisation table land later in M4.
 
 ## Backtest results
 

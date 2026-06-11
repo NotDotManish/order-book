@@ -231,6 +231,31 @@ TEST(FixturePrefixes, EveryBytePrefixReplaysCleanlyInBothModes) {
 
 // ---------------------------------------------------------------------------
 
+// record_to captures the exact engine input: replaying it into a bare engine
+// reproduces the replay's book, in both modes.
+TEST(FixtureRecording, RecordedStreamReproducesTheBook) {
+    for (const ReplayMode mode : {ReplayMode::Reconstruction, ReplayMode::Matching}) {
+        SCOPED_TRACE(std::string(to_string(mode)));
+        EventSink null;
+        Replayer r(mode, null, "TEST");
+        std::vector<OrderMsg> msgs;
+        r.record_to(&msgs);
+        replay_bytes(read_fixture("basic_session.itch"), {&r});
+        EXPECT_EQ(msgs.size(), r.stats().engine_messages);
+
+        RecordingSink rec;
+        MatchingEngine engine(rec);
+        for (const OrderMsg& m : msgs) {
+            engine.process(m);
+        }
+        EXPECT_EQ(snapshot(engine.book()), snapshot(r.book()));
+        EXPECT_EQ(rec.trades.size(), r.stats().engine_trades);
+        EXPECT_TRUE(rec.rejects.empty());
+    }
+}
+
+// ---------------------------------------------------------------------------
+
 // The validator must catch a feed that is wrong: raise message 24 (E ref 3,
 // 100 shares, all that is left) to 101 shares.
 TEST(FixtureCorruption, OverExecutionIsReportedInBothModes) {

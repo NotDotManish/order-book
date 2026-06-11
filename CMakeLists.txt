@@ -26,6 +26,7 @@ set_property(CACHE LOB_SANITIZER PROPERTY STRINGS "" address thread)
 
 option(LOB_NATIVE_ARCH "Tune Release builds for the host CPU" ON)
 option(LOB_BUILD_TESTS "Build unit tests (fetches GoogleTest)" ${PROJECT_IS_TOP_LEVEL})
+option(LOB_BUILD_BENCHMARKS "Build benchmarks (fetches Google Benchmark)" ${PROJECT_IS_TOP_LEVEL})
 
 # ---------------------------------------------------------------------------
 # Shared compile settings (linked by every project target)
@@ -85,12 +86,15 @@ target_include_directories(lob PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(lob PUBLIC lob::options)
 
 # ---------------------------------------------------------------------------
-# Apps and tests. (bench/ and python/ are added in the milestones that populate them.)
+# Apps, tests and benchmarks. (python/ is added in M5.)
 # ---------------------------------------------------------------------------
 enable_testing()
 add_subdirectory(apps)
 if(LOB_BUILD_TESTS)
   add_subdirectory(tests)
+endif()
+if(LOB_BUILD_BENCHMARKS)
+  add_subdirectory(bench)
 endif()
 
 message(STATUS "lob ${PROJECT_VERSION} | build type: ${CMAKE_BUILD_TYPE} | sanitizer: '${LOB_SANITIZER}'")

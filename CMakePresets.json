@@ -29,7 +29,8 @@
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "LOB_SANITIZER": "address"
+        "LOB_SANITIZER": "address",
+        "LOB_BUILD_BENCHMARKS": "OFF"
       }
     },
     {
@@ -38,7 +39,8 @@
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
-        "LOB_SANITIZER": "thread"
+        "LOB_SANITIZER": "thread",
+        "LOB_BUILD_BENCHMARKS": "OFF"
       }
     }
   ],

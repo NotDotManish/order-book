@@ -36,7 +36,7 @@ Progress is tracked by milestone only.
 **Done when:** a full sample day for one symbol replays in both modes with zero invariant violations and matching-mode trades equal to feed executions (known exceptions documented).
 
 ## M4: Performance and the lock-free queue (v0.4.0)
-- [ ] M4.1 Google Benchmark: single-threaded throughput baseline on replay data plus synthetic stress
+- [x] M4.1 Google Benchmark: single-threaded throughput baseline on replay data plus synthetic stress
 - [ ] M4.2 Latency harness: warm-up, per-message latency, p50/p99/p99.9 from a histogram; Release only
 - [ ] M4.3 SPSC ring buffer: power-of-two capacity, head/tail on separate cache lines, acquire/release, `try_push`/`try_pop`
 - [ ] M4.4 Queue tests: single-thread semantics, wrap-around, full/empty, two-thread stress under TSan
