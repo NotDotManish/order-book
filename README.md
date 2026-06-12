@@ -102,6 +102,7 @@ The exit status is 0 only if there are no violations.
 ```sh
 ./build/release/bench/engine_bench                        # all; Replay/* needs data/raw/itch/AAPL.itch
 ./build/release/bench/engine_bench --benchmark_filter=Synthetic
+./build/release/bench/latency_bench                       # per-message p50/p99/p99.9 (Release only)
 ```
 
 Pass `-DLOB_BUILD_BENCHMARKS=OFF` to skip fetching Google Benchmark (it is already off in the asan/tsan presets).
@@ -110,7 +111,14 @@ Pass `-DLOB_BUILD_BENCHMARKS=OFF` to skip fetching Google Benchmark (it is alrea
 
 ## Benchmarks
 
-Single-threaded baseline (Apple M2, Release): a full Nasdaq ITCH day for AAPL (1.78M engine messages) is matched in 0.17 s, **93 ns per message (10.7M msg/s)**. Synthetic stress and method: [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Latency percentiles and the before/after optimisation table land later in M4.
+Single-threaded baseline, Apple M2, Release, Nasdaq ITCH sample day for AAPL (1.78M engine messages). Latency is per message; the clock resolves 42 ns.
+
+| Configuration | Throughput | p50 | p99 | p99.9 |
+|---|---:|---:|---:|---:|
+| Engine, reconstruction stream | 10.7M msg/s | 83 ns | 209–251 ns | 335–503 ns |
+| Engine, matching stream | 10.6M msg/s | 83 ns | 251 ns | 543–583 ns |
+
+Synthetic stress, method and caveats: [docs/BENCHMARKS.md](docs/BENCHMARKS.md). The two-thread pipeline and the before/after optimisation table land later in M4.
 
 ## Backtest results
 
@@ -130,4 +138,5 @@ Historical data is a public Nasdaq TotalView-ITCH 5.0 sample day from `emi.nasda
 - Coverage-guided fuzzing (libFuzzer) of the engine against the reference implementation
 - Market-order price protection (collars or a maximum sweep depth); market orders currently sweep the whole opposite side
 - Replay refinement: rank replayed queues by ITCH order reference number (Nasdaq entry time) rather than display time, which explains 99.79% of AAPL executions against 98.76% today
+- Thread pinning for measurements on Linux (`pthread_setaffinity_np`, isolated cores); macOS only allows a performance-core hint
 - _More to come as milestones land._

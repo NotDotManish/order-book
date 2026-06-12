@@ -1,6 +1,6 @@
 # Benchmarks
 
-Progress: M4.1 single-threaded throughput baseline ✓ · M4.2 latency percentiles · M4.6 pipeline vs single-threaded · M4.8 before/after optimisation
+Progress: M4.1 single-threaded throughput baseline ✓ · M4.2 latency percentiles ✓ · M4.6 pipeline vs single-threaded · M4.8 before/after optimisation
 
 ## Setup
 
@@ -47,3 +47,31 @@ What the numbers say:
 - **The replay layer adds ~18 ns per ITCH message** on top of the engine (decoding, symbol filter, mapping, O(1) cross check). `replay_cli` itself is slower (≈ 0.8 s per mode on the same day): the difference is file reading and the periodic full book checks, to be confirmed by the M4.7 profile.
 
 Every workload in this table allocates on each add and frees on each removal, and chases pointers through three node-based containers. That is the expected target for M4.7 and M4.8.
+
+## M4.2 Per-message latency
+
+`bench/latency_bench.cpp` times every message on its own (`t0 = now(); process(m); t1 = now()`), records the durations in a log-linear histogram (`include/lob/latency_histogram.hpp`), and reports percentiles. Per workload: one untimed warm-up pass, then 5 timed passes, each on a fresh engine. The thread asks macOS for a performance core (QoS user-interactive); there is no hard pinning on macOS.
+
+```sh
+./build/release/bench/latency_bench            # Release only; refuses to run otherwise
+```
+
+**Clock.** `steady_clock` on Apple Silicon ticks at 24 MHz: **41.7 ns resolution**, ~16 ns per read. An empty timed region reads 0 ns at p50 and 42 ns at p99. So every value below is a multiple of ~42 ns, p50 can only say "2 ticks", and percentiles are within one tick (plus at most 1.6% histogram bucket width). The tails (hundreds of ns and up) are resolved well. On x86 Linux the same code gets ~1 ns resolution from the TSC.
+
+Same engine as the M4.1 baseline. Three runs; single values were the same in all three, ranges show the spread:
+
+| Workload | Messages timed | Mean | p50 | p90 | p99 | p99.9 | p99.99 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **AAPL day, reconstruction stream** | 8.9M (5 × 1.78M) | 90–92 ns | 83 ns | 125 ns | 209–251 ns | 335–503 ns | 1.4–3.6 µs |
+| **AAPL day, matching stream** | 8.9M | 94–98 ns | 83 ns | 125 ns | 251 ns | 543–583 ns | 1.9–4.0 µs |
+| Random mix | 5M | 66–70 ns | 42 ns | 125 ns | 335–375 ns | 1.7 µs | 3.2–3.4 µs |
+
+By message type (AAPL reconstruction, one run): limit adds p50 84 / p99 251 / p99.9 375 ns; cancels 83 / 167 / 291 ns; partial cancels 83 / 167 / 251 ns.
+
+What the numbers say:
+
+- **The mean agrees with the throughput benchmark.** 90 ns per message from the histogram against 93 ns from M4.1's untimed loop; per-message timing does not distort the average. The wall time per message *with* timing is ~112 ns: the ~20 ns difference is the two clock reads.
+- **The typical message is 2–3 ticks (83–125 ns), the 99th percentile about 2.5× that.** Adds are the slowest type (they allocate and may create a price level); cancels and partial cancels are the cheapest.
+- **p99.9 and beyond are noisy and not about the matching logic.** p99.99 moves between 1.4 and 4.5 µs between identical runs. Candidates: a heap allocation that has to get fresh memory, an `unordered_map` rehash (it rehashes every resting order at once when the index grows past its load factor), and OS interrupts. The M4.7 profile should tell these apart.
+- **Max (0.2–16 ms across runs) is the OS, not the engine**: a thread pre-empted mid-message. It is printed by the tool but not reported as a result.
+- **The random mix has a lower p50 but a fatter tail** than the real day: its book is tiny (≤ 200 orders, so everything is in cache), but 0.4 trades per message and frequent multi-level crosses make the slow cases slower.

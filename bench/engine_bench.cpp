@@ -15,22 +15,20 @@
 //       --benchmark_report_aggregates_only=true \
 //       --benchmark_out=results/raw/engine_bench.json --benchmark_out_format=json
 
-#include "lob/itch_framing.hpp"
 #include "lob/matching_engine.hpp"
 #include "lob/replay.hpp"
 
+#include "itch_day.hpp"
 #include "random_order_gen.hpp"
 
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <random>
 #include <span>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -197,57 +195,9 @@ BENCHMARK(BM_Synthetic_RandomMix)->Unit(benchmark::kMillisecond);
 // Replay: Nasdaq ITCH sample day, AAPL
 // ---------------------------------------------------------------------------
 
-std::string itch_path() {
-    const char* env = std::getenv("LOB_ITCH_FILE");
-    return env != nullptr ? env : LOB_DEFAULT_ITCH_FILE;
-}
-
-struct DayData {
-    std::vector<std::uint8_t> bytes;
-    std::vector<std::span<const std::uint8_t>> frames; // messages without length prefix
-    std::vector<OrderMsg> reconstruction;              // exact engine input, per mode
-    std::vector<OrderMsg> matching;
-};
-
-// Loaded once; nullptr if the file is missing.
-const DayData* day() {
-    static const std::unique_ptr<DayData> data = []() -> std::unique_ptr<DayData> {
-        std::unique_ptr<std::FILE, int (*)(std::FILE*)> f(std::fopen(itch_path().c_str(), "rb"), &std::fclose);
-        if (!f) {
-            return nullptr;
-        }
-        auto d = std::make_unique<DayData>();
-        std::uint8_t buf[1 << 16];
-        while (const std::size_t n = std::fread(buf, 1, sizeof buf, f.get())) {
-            d->bytes.insert(d->bytes.end(), buf, buf + n);
-        }
-        for (std::size_t at = 0; at + 2 <= d->bytes.size();) {
-            const std::size_t len = (std::size_t{d->bytes[at]} << 8) | d->bytes[at + 1];
-            if (at + 2 + len > d->bytes.size()) {
-                break;
-            }
-            d->frames.emplace_back(d->bytes.data() + at + 2, len);
-            at += 2 + len;
-        }
-        for (const ReplayMode mode : {ReplayMode::Reconstruction, ReplayMode::Matching}) {
-            EventSink null;
-            Replayer r(mode, null, {}, {.conservation = false, .book_check_every = 0});
-            r.record_to(mode == ReplayMode::Matching ? &d->matching : &d->reconstruction);
-            for (const auto& m : d->frames) {
-                r.on_message(m);
-            }
-            if (r.stats().violations() != 0) {
-                throw std::runtime_error("replay of " + itch_path() + " has violations");
-            }
-        }
-        return d;
-    }();
-    return data.get();
-}
-
 bool skip_without_data(benchmark::State& st) {
-    if (day() == nullptr) {
-        st.SkipWithMessage("no ITCH file at " + itch_path() + " (run data/fetch_itch_sample.sh AAPL)");
+    if (bench::itch_day() == nullptr) {
+        st.SkipWithMessage("no ITCH file at " + bench::itch_path() + " (run data/fetch_itch_sample.sh AAPL)");
         return true;
     }
     return false;
@@ -258,7 +208,7 @@ void BM_Replay_Engine(benchmark::State& st, ReplayMode mode) {
     if (skip_without_data(st)) {
         return;
     }
-    const Workload w{{}, mode == ReplayMode::Matching ? day()->matching : day()->reconstruction};
+    const Workload w{{}, bench::itch_day()->stream(mode)};
     check(st, w, {.trades = mode == ReplayMode::Matching ? std::nullopt : std::optional<std::uint64_t>(0),
                   .final_orders = 0});
     run(st, w);
@@ -273,7 +223,7 @@ void BM_Replay_Full(benchmark::State& st, ReplayMode mode) {
     if (skip_without_data(st)) {
         return;
     }
-    const auto& frames = day()->frames;
+    const auto& frames = bench::itch_day()->frames;
     EventSink null;
     for (auto _ : st) {
         st.PauseTiming();

@@ -22,3 +22,13 @@ target_compile_definitions(engine_bench PRIVATE
 # so the benchmark code cannot rot. (Not a performance test.)
 add_test(NAME engine_bench.smoke
   COMMAND engine_bench --benchmark_filter=Synthetic --benchmark_min_time=1x)
+
+add_executable(latency_bench latency_bench.cpp)
+target_link_libraries(latency_bench PRIVATE lob::lob)
+target_include_directories(latency_bench PRIVATE ${PROJECT_SOURCE_DIR}/tests)
+target_compile_definitions(latency_bench PRIVATE
+  LOB_DEFAULT_ITCH_FILE="${PROJECT_SOURCE_DIR}/data/raw/itch/AAPL.itch")
+# The latency harness refuses to run outside Release builds, so only test it there.
+if(CMAKE_BUILD_TYPE STREQUAL "Release")
+  add_test(NAME latency_bench.smoke COMMAND latency_bench --smoke)
+endif()
