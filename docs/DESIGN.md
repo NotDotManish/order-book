@@ -551,3 +551,23 @@ Each new test was checked by breaking things on purpose. Changing one annotated 
 - **Google Benchmark.** It reports a per-iteration mean, not per-message percentiles.
 - **Subtract the clock overhead.** It can't be subtracted per sample when each sample is quantised to 42 ns; instead the floor is reported next to the results.
 - **HdrHistogram as a dependency.** Same idea, but it would need approval and is ~10× more code than needed here.
+
+### M4.3 SPSC lock-free queue
+
+**Chosen.** `include/lob/spsc_queue.hpp`: a bounded ring buffer for exactly one producer thread and one consumer thread, with `try_push` and `try_pop` that are wait-free (a fixed number of steps, no locks, no retry loops).
+
+- **Power-of-two capacity, monotonic 64-bit indices.** `tail_` counts pushes and `head_` counts pops; neither wraps in practice (2⁶⁴ messages at 10⁹/s is ~584 years). The slot is `index & mask`. The size is `tail − head`, so empty is `==` and full is `== capacity`, and all slots are usable. The classic alternative wraps the indices at capacity and must keep one slot empty to tell full from empty.
+- **Memory ordering. Two release/acquire pairs, everything else relaxed:**
+  - *Producer publishes:* write the slot, then `tail_.store(t+1, release)`. The consumer's `tail_.load(acquire)` that sees `t+1` is guaranteed to also see the slot contents. Without release/acquire the CPU or compiler could make the new tail visible before the data (on ARM this really happens), and the consumer would read a half-written `OrderMsg`.
+  - *Consumer frees:* read the slot, then `head_.store(h+1, release)`. The producer's `head_.load(acquire)` that sees `h+1` is guaranteed that the consumer's read has finished, so overwriting the slot is safe. This is the less obvious pair: without it, the producer could overwrite a slot the consumer is still reading.
+  - *Own index: relaxed.* Each index has a single writer, and a thread always sees its own latest write.
+  - *Not `seq_cst`.* Sequential consistency orders all atomics globally, which is not needed when each variable has one writer and the ordering requirement is pairwise. On ARM a `seq_cst` store needs a stronger barrier (`stlr` is release; `seq_cst` additionally constrains later loads). On x86 a `seq_cst` store compiles to `xchg` (a full fence) while release is a plain `mov`.
+- **Cache layout** (`kCacheLine` = 128 on Apple Silicon, 64 elsewhere, in `platform.hpp`). The object is three cache lines: read-only fields (capacity, mask, buffer pointer) shared freely; the producer's line (`tail_` and its private `cached_head_`); the consumer's line (`head_` and its private `cached_tail_`). Checked by printing the member offsets: 0, 128, 256. The buffer is padded at both ends by one cache line so slot 0 and the last slot do not share a line with other heap data.
+- **Cached opposite index.** Each side keeps a private copy of the other's index and reloads it (the acquire load) only when the queue looks full (producer) or empty (consumer). In steady state with a non-empty, non-full queue, `try_push` touches only the producer's line and the slot, so the index lines are not transferred between cores on every operation. The copy can only be stale in the safe direction: the real head is ≥ the cached head (the queue is at most as full as it looks), and the real tail is ≥ the cached tail.
+- **`T` must be trivially copyable**, checked by `static_assert`. Slots are default-constructed once and items are assigned in and out, with no constructors or destructors running per message. `OrderMsg` is trivially copyable by design rule.
+
+**Alternatives.**
+- **Mutex + condition variable.** Simple and correct, but a lock costs ~20–50 ns uncontended and much more when contended, and a blocked thread costs a context switch (microseconds), which is longer than processing a message.
+- **MPMC queue (e.g. Vyukov's, with per-slot sequence numbers).** Needed with several producers; here there is exactly one intake thread and one matching thread, and the SPSC version needs no compare-and-swap at all.
+- **No cached indices.** Half the state and still correct, but each `try_push` reads `head_` from the consumer's line and vice versa, so the lines move between cores on every call. This is measurable, and a candidate experiment for M4.6.
+- **`std::hardware_destructive_interference_size`.** Not available in every standard library, it can change between compiler versions (an ABI hazard), and it doesn't reflect Apple Silicon's 128-byte line; CLAUDE.md asks for a project constant.
