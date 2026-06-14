@@ -571,3 +571,32 @@ Each new test was checked by breaking things on purpose. Changing one annotated 
 - **MPMC queue (e.g. Vyukov's, with per-slot sequence numbers).** Needed with several producers; here there is exactly one intake thread and one matching thread, and the SPSC version needs no compare-and-swap at all.
 - **No cached indices.** Half the state and still correct, but each `try_push` reads `head_` from the consumer's line and vice versa, so the lines move between cores on every call. This is measurable, and a candidate experiment for M4.6.
 - **`std::hardware_destructive_interference_size`.** Not available in every standard library, it can change between compiler versions (an ABI hazard), and it doesn't reflect Apple Silicon's 128-byte line; CLAUDE.md asks for a project constant.
+
+### M4.4 Queue tests
+
+**Chosen.** `tests/spsc_queue_test.cpp`, in two layers.
+
+- **Single thread: exact semantics.**
+  - Exact full/empty boundaries: a failed push must not overwrite the oldest item, and a failed pop leaves its output untouched.
+  - Repeated fill-and-drain (1,000 trips round the ring).
+  - 600k random pushes and pops at capacities 2, 4 and 64, checked against a `std::deque` model after every operation (result, value and `size()`). The push/pop ratio drifts between phases so the queue reaches both full and empty many times.
+  - Index overflow: a test-only peer (`SpscQueueTestPeer`, one `friend` line in the queue) starts the counters 6 below 2⁶⁴. `tail − head` and `index & mask` stay correct across the wrap, because unsigned arithmetic is modulo 2⁶⁴ and the capacity divides 2⁶⁴.
+  - An item larger than a cache line (320 bytes).
+- **Two threads: stress.**
+  - A producer thread pushes sequenced `OrderMsg`s while the test thread pops them. Every field of message *i* is a function of *i*, so a torn, stale or reordered read is a field mismatch, not just a wrong count.
+  - Capacities 2, 16 and 1024: capacity 2 forces a full/empty transition on nearly every operation, which is where the cached indices get refreshed.
+  - With and without random bursts of `yield()` on both sides, to vary the interleavings.
+  - `size()` is read concurrently from both threads and must never exceed the capacity.
+  - 2M messages per test in optimised builds, 200k under debug and sanitizers.
+
+**Mutation check under TSan.** Weakening any one of the orderings fails the tsan preset. Each was tried separately, then restored:
+- the producer's release store of `tail_` → relaxed
+- the consumer's release store of `head_` → relaxed
+- the consumer's acquire load of `tail_` → relaxed
+
+Each time, ThreadSanitizer reported a data race on the slot, and ctest failed all six stress tests. **The stress tests' own checks still passed with the mutants**: on these runs the hardware never actually showed a torn message. That is why the TSan run is part of the definition of done. TSan checks the C++ memory model's happens-before rules, so it flags a missing release/acquire whether or not the CPU happens to reorder on that run.
+
+**Alternatives.**
+- **Stress test without TSan.** The mutants above show this misses real bugs.
+- **A model checker (CDSChecker, Relacy) or `std::atomic` reasoning tools.** These explore every allowed interleaving exhaustively, but need extra dependencies; TSan plus mutation testing covers the two orderings that matter here.
+- **Exposing the indices publicly for the overflow test.** That would widen the API for a test; a friend peer keeps it private.
