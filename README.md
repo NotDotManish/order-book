@@ -107,7 +107,18 @@ The exit status is 0 only if there are no violations.
 
 Pass `-DLOB_BUILD_BENCHMARKS=OFF` to skip fetching Google Benchmark (it is already off in the asan/tsan presets).
 
-`pipeline` and the Python setup will be documented here as they land.
+### pipeline
+
+The same work split across two threads: an intake thread reads and parses (ITCH or CSV) and pushes `OrderMsg`s through the lock-free queue; the main thread runs the matching engine.
+
+```sh
+./build/release/apps/pipeline data/raw/itch/AAPL.itch               # ITCH, reconstruction mapping
+./build/release/apps/pipeline data/fixtures/orders/basic.csv        # csv_driver's format
+```
+
+Options: `--format itch|csv` (default from the file extension), `--symbol SYM`, `--capacity N` (queue size, default 4096), `--depth N`. Counts and the final book go to stdout; timing and queue full/empty counts to stderr. ITCH input uses reconstruction mapping; matching mode needs the live book to decide each execution, so it stays in `replay_cli`.
+
+The Python setup will be documented here when it lands.
 
 ## Benchmarks
 

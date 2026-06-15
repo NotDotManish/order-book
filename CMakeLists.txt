@@ -79,6 +79,7 @@ add_library(lob STATIC
   src/itch_framing.cpp
   src/itch_decoder.cpp
   src/replay.cpp
+  src/order_mapper.cpp
 )
 add_library(lob::lob ALIAS lob)
 target_include_directories(lob PUBLIC ${PROJECT_SOURCE_DIR}/include)

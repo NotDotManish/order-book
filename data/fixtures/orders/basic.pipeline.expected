@@ -1,0 +1,7 @@
+Pipeline: csv, queue capacity 2
+  intake      28 lines, 0 parse errors
+  matching    16 messages, 8 trades (185 shares), 4 rejects
+  final book  orders 1, bid levels 1, ask levels 0
+Book (top 5 levels, price x shares)
+  BID                        ASK
+  9950 x 10

@@ -10,6 +10,7 @@
 // Reports go to stdout (deterministic); elapsed time goes to stderr.
 // Exit status: 0 no violations, 1 violations found, 2 usage or I/O error.
 
+#include "book_print.hpp"
 #include "lob/itch_framing.hpp"
 #include "lob/replay.hpp"
 
@@ -107,37 +108,6 @@ std::optional<Options> parse_args(int argc, char** argv) {
     return o;
 }
 
-// Prices are ITCH Price(4) ticks: print as dollars with 4 decimals.
-std::string dollars(Price p) {
-    char buf[32];
-    std::snprintf(buf, sizeof buf, "%lld.%04lld", static_cast<long long>(p / 10'000),
-                  static_cast<long long>(p % 10'000));
-    return buf;
-}
-
-void print_book(const OrderBook& book, std::size_t n) {
-    const auto bids = book.depth(Side::Buy, n);
-    const auto asks = book.depth(Side::Sell, n);
-    std::printf("Book (top %zu levels, price x shares)\n  %-26s %s\n", n, "BID", "ASK");
-    if (bids.empty() && asks.empty()) {
-        std::printf("  (empty)\n");
-    }
-    for (std::size_t i = 0; i < bids.size() || i < asks.size(); ++i) {
-        std::string b, a;
-        if (i < bids.size()) {
-            b = dollars(bids[i].price) + " x " + std::to_string(bids[i].qty);
-        }
-        if (i < asks.size()) {
-            a = dollars(asks[i].price) + " x " + std::to_string(asks[i].qty);
-        }
-        if (a.empty()) {
-            std::printf("  %s\n", b.c_str());
-        } else {
-            std::printf("  %-26s %s\n", b.c_str(), a.c_str());
-        }
-    }
-}
-
 bool same_book(const OrderBook& x, const OrderBook& y) {
     for (const Side s : {Side::Buy, Side::Sell}) {
         const auto& lx = x.levels(s);
@@ -227,7 +197,7 @@ int main(int argc, char** argv) {
             std::printf("\n");
         }
         print_report(stdout, *replayers[i]);
-        print_book(replayers[i]->book(), o.depth);
+        apps::print_book(replayers[i]->book(), o.depth, &apps::dollars);
         violations += replayers[i]->stats().violations();
     }
     if (both) {

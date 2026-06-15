@@ -44,3 +44,23 @@ add_test(NAME replay_cli.priority_exceptions
     -P ${PROJECT_SOURCE_DIR}/cmake/golden_test.cmake)
 add_test(NAME replay_cli.usage COMMAND replay_cli --mode sideways)
 set_tests_properties(replay_cli.usage PROPERTIES WILL_FAIL TRUE)
+
+add_executable(pipeline pipeline.cpp)
+target_link_libraries(pipeline PRIVATE lob::lob)
+
+# Golden tests: the same fixtures through the two-thread pipeline. Small
+# capacities force the queue through full/empty on almost every message.
+add_test(NAME pipeline.itch_basic
+  COMMAND ${CMAKE_COMMAND}
+    -DEXE=$<TARGET_FILE:pipeline>
+    "-DARGS=${LOB_ITCH_FIXTURES}/basic_session.itch;--symbol;TEST;--capacity;2"
+    -DEXPECTED=${LOB_ITCH_FIXTURES}/basic_session.pipeline.expected
+    -P ${PROJECT_SOURCE_DIR}/cmake/golden_test.cmake)
+add_test(NAME pipeline.csv_basic
+  COMMAND ${CMAKE_COMMAND}
+    -DEXE=$<TARGET_FILE:pipeline>
+    "-DARGS=${LOB_ORDER_FIXTURES}/basic.csv;--capacity;2"
+    -DEXPECTED=${LOB_ORDER_FIXTURES}/basic.pipeline.expected
+    -P ${PROJECT_SOURCE_DIR}/cmake/golden_test.cmake)
+add_test(NAME pipeline.usage COMMAND pipeline --capacity 0 x.itch)
+set_tests_properties(pipeline.usage PROPERTIES WILL_FAIL TRUE)

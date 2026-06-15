@@ -70,7 +70,10 @@ struct BookOps {
     // original order). The ops still include whatever can be expressed.
     bool unresolved = false;
 
-    [[nodiscard]] std::span<const OrderMsg> view() const noexcept { return {msgs.data(), count}; }
+    [[nodiscard]] std::span<const OrderMsg> view() const& noexcept { return {msgs.data(), count}; }
+    // A view of a temporary would dangle, e.g. `for (m : mapper.map(e).view())`
+    // (the range-for keeps only the span alive, not the BookOps). Name it first.
+    std::span<const OrderMsg> view() const&& = delete;
 };
 
 // Reconstruction mode: apply the feed's own book changes directly.

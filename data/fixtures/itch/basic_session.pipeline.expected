@@ -1,0 +1,7 @@
+Pipeline: itch, symbol TEST, queue capacity 2
+  intake      30 feed messages, 21 for the symbol, 0 unresolved
+  matching    13 messages, 0 trades (0 shares), 0 rejects
+  final book  orders 2, bid levels 1, ask levels 1
+Book (top 5 levels, price x shares)
+  BID                        ASK
+  99.9900 x 150              100.0200 x 40
