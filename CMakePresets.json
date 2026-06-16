@@ -24,6 +24,15 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     },
     {
+      "name": "profile",
+      "displayName": "Release + debug symbols (for Instruments / perf)",
+      "inherits": "release",
+      "cacheVariables": {
+        "CMAKE_CXX_FLAGS": "-g",
+        "LOB_BUILD_TESTS": "OFF"
+      }
+    },
+    {
       "name": "asan",
       "displayName": "AddressSanitizer + UBSan",
       "inherits": "base",
@@ -47,6 +56,7 @@
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
+    { "name": "profile", "configurePreset": "profile" },
     { "name": "asan", "configurePreset": "asan" },
     { "name": "tsan", "configurePreset": "tsan" }
   ],

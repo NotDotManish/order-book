@@ -106,6 +106,8 @@ The exit status is 0 only if there are no violations.
 ./build/release/bench/pipeline_bench                      # pipeline vs single-threaded throughput
 ```
 
+To profile, the `profile` preset builds release code with debug symbols; [docs/BENCHMARKS.md](docs/BENCHMARKS.md#m47-profile) has the Instruments commands and `bench/profile_summary.py` summarises a trace.
+
 Pass `-DLOB_BUILD_BENCHMARKS=OFF` to skip fetching Google Benchmark (it is already off in the asan/tsan presets).
 
 ### pipeline

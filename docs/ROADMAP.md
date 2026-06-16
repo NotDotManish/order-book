@@ -42,7 +42,7 @@ Progress is tracked by milestone only.
 - [x] M4.4 Queue tests: single-thread semantics, wrap-around, full/empty, two-thread stress under TSan
 - [x] M4.5 Two-thread pipeline app: intake thread → queue → matching thread; back-pressure (spin, then yield)
 - [x] M4.6 End-to-end benchmark: pipeline vs single-threaded; queue latency (push → processed)
-- [ ] M4.7 Profile with Instruments or perf; identify the hot spot with evidence
+- [x] M4.7 Profile with Instruments or perf; identify the hot spot with evidence
 - [ ] M4.8 One profile-driven optimisation; before/after recorded in `docs/BENCHMARKS.md`
 
 **Done when:** `docs/BENCHMARKS.md` has a clean before/after table and every number can be explained.

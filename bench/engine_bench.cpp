@@ -23,6 +23,11 @@
 
 #include <benchmark/benchmark.h>
 
+#ifdef __APPLE__
+#include <pthread.h>
+#include <sys/qos.h>
+#endif
+
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -249,4 +254,17 @@ BENCHMARK_CAPTURE(BM_Replay_Full, matching, ReplayMode::Matching)->Unit(benchmar
 
 } // namespace
 
-BENCHMARK_MAIN();
+int main(int argc, char** argv) {
+#ifdef __APPLE__
+    // Ask for a performance core: without it macOS ran ~16% of the profiled
+    // samples on efficiency cores (M4.7).
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#endif
+    benchmark::Initialize(&argc, argv);
+    if (benchmark::ReportUnrecognizedArguments(argc, argv)) {
+        return 1;
+    }
+    benchmark::RunSpecifiedBenchmarks();
+    benchmark::Shutdown();
+    return 0;
+}
