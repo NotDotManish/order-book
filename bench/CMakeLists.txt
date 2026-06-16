@@ -23,6 +23,11 @@ target_compile_definitions(engine_bench PRIVATE
 add_test(NAME engine_bench.smoke
   COMMAND engine_bench --benchmark_filter=Synthetic --benchmark_min_time=1x)
 
+add_executable(pipeline_bench pipeline_bench.cpp)
+target_link_libraries(pipeline_bench PRIVATE lob::lob benchmark::benchmark)
+target_compile_definitions(pipeline_bench PRIVATE
+  LOB_DEFAULT_ITCH_FILE="${PROJECT_SOURCE_DIR}/data/raw/itch/AAPL.itch")
+
 add_executable(latency_bench latency_bench.cpp)
 target_link_libraries(latency_bench PRIVATE lob::lob)
 target_include_directories(latency_bench PRIVATE ${PROJECT_SOURCE_DIR}/tests)

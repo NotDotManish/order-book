@@ -53,31 +53,32 @@ private:
 };
 
 struct PipelineStats {
-    std::uint64_t messages = 0;       // pushed by intake == processed by the engine
+    std::uint64_t messages = 0;       // pushed by intake == consumed
     std::uint64_t producer_waits = 0; // pushes that found the queue full
     std::uint64_t consumer_waits = 0; // times the consumer found the queue empty and had to wait
 };
 
-// Runs `produce(emit)` on a new intake thread, where `emit(const OrderMsg&)`
-// pushes one message (waiting while the queue is full), and processes every
-// message on the calling thread. Returns when both are done. An exception from
-// `produce` is rethrown here after the messages emitted before it are processed.
-template <class Produce>
-PipelineStats run_pipeline(MatchingEngine& engine, std::size_t capacity, Produce&& produce) {
-    SpscQueue<OrderMsg> queue(capacity);
+// Generic core: runs `produce(emit)` on a new intake thread, where
+// `emit(const T&)` pushes one item (waiting while the queue is full), and calls
+// `consume(const T&)` for every item, in order, on the calling thread. Returns
+// when both are done. An exception from `produce` is rethrown here after the
+// items emitted before it have been consumed.
+template <class T, class Produce, class Consume>
+PipelineStats run_spsc(std::size_t capacity, Produce&& produce, Consume&& consume) {
+    SpscQueue<T> queue(capacity);
     std::atomic<bool> done{false};
     std::exception_ptr intake_error;
     std::uint64_t producer_waits = 0; // intake thread only; read after join()
 
     std::thread intake([&] {
         try {
-            produce([&](const OrderMsg& m) {
-                if (!queue.try_push(m)) {
+            produce([&](const T& item) {
+                if (!queue.try_push(item)) {
                     ++producer_waits;
                     Backoff backoff;
                     do {
                         backoff.pause();
-                    } while (!queue.try_push(m));
+                    } while (!queue.try_push(item));
                 }
             });
         } catch (...) {
@@ -87,20 +88,20 @@ PipelineStats run_pipeline(MatchingEngine& engine, std::size_t capacity, Produce
     });
 
     PipelineStats stats;
-    OrderMsg m{};
+    T item{};
     Backoff backoff;
     bool waiting = false;
     for (;;) {
-        if (queue.try_pop(m)) {
-            engine.process(m);
+        if (queue.try_pop(item)) {
+            consume(item);
             ++stats.messages;
             backoff.reset();
             waiting = false;
             continue;
         }
         if (done.load(std::memory_order_acquire)) {
-            while (queue.try_pop(m)) { // pushed just before `done`
-                engine.process(m);
+            while (queue.try_pop(item)) { // pushed just before `done`
+                consume(item);
                 ++stats.messages;
             }
             break;
@@ -118,6 +119,14 @@ PipelineStats run_pipeline(MatchingEngine& engine, std::size_t capacity, Produce
         std::rethrow_exception(intake_error);
     }
     return stats;
+}
+
+// The order pipeline: OrderMsgs from `produce(emit)` on the intake thread,
+// engine.process on the calling thread.
+template <class Produce>
+PipelineStats run_pipeline(MatchingEngine& engine, std::size_t capacity, Produce&& produce) {
+    return run_spsc<OrderMsg>(capacity, std::forward<Produce>(produce),
+                              [&engine](const OrderMsg& m) { engine.process(m); });
 }
 
 } // namespace lob
