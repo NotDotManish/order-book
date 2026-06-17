@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lob/node_pool.hpp"
 #include "lob/types.hpp"
 
 #include <cassert>
@@ -26,14 +27,16 @@ struct RestingOrder {
 //
 // std::list gives O(1) erase from the middle and iterators that stay valid while
 // other orders are added or removed. The order-ID index stores a Handle to each
-// order, which makes cancel O(1).
+// order, which makes cancel O(1). List nodes come from the book's NodeArena
+// (M4.8); a level constructed without one uses operator new.
 class PriceLevel {
 public:
-    using Container = std::list<RestingOrder>;
+    using Container = std::list<RestingOrder, PoolAllocator<RestingOrder>>;
     using Handle = Container::iterator;
     using const_iterator = Container::const_iterator;
 
-    explicit PriceLevel(Price price) noexcept : price_(price) {}
+    explicit PriceLevel(Price price, NodeArena* arena = nullptr) noexcept
+        : price_(price), orders_(PoolAllocator<RestingOrder>(arena)) {}
 
     // Append at the back of the queue (lowest time priority). O(1).
     Handle push_back(OrderId id, Qty qty, Timestamp ts, std::uint64_t seq) {

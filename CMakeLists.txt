@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 
 # Version follows milestones: M1 = 0.1.0 ... M6 = 1.0.0
 project(lob
-  VERSION 0.3.0
+  VERSION 0.4.0
   DESCRIPTION "Low-latency limit order book and matching engine"
   LANGUAGES CXX)
 
@@ -80,6 +80,7 @@ add_library(lob STATIC
   src/itch_decoder.cpp
   src/replay.cpp
   src/order_mapper.cpp
+  src/node_pool.cpp
 )
 add_library(lob::lob ALIAS lob)
 target_include_directories(lob PUBLIC ${PROJECT_SOURCE_DIR}/include)
