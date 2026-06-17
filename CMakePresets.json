@@ -33,6 +33,16 @@
       }
     },
     {
+      "name": "python",
+      "displayName": "Release + pybind11 module (uses .venv)",
+      "inherits": "release",
+      "cacheVariables": {
+        "LOB_BUILD_PYTHON": "ON",
+        "LOB_BUILD_BENCHMARKS": "OFF",
+        "Python_EXECUTABLE": "${sourceDir}/.venv/bin/python"
+      }
+    },
+    {
       "name": "asan",
       "displayName": "AddressSanitizer + UBSan",
       "inherits": "base",
@@ -57,6 +67,7 @@
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
     { "name": "profile", "configurePreset": "profile" },
+    { "name": "python", "configurePreset": "python" },
     { "name": "asan", "configurePreset": "asan" },
     { "name": "tsan", "configurePreset": "tsan" }
   ],
@@ -68,6 +79,7 @@
     },
     { "name": "debug", "inherits": "base", "configurePreset": "debug" },
     { "name": "release", "inherits": "base", "configurePreset": "release" },
+    { "name": "python", "inherits": "base", "configurePreset": "python" },
     { "name": "asan", "inherits": "base", "configurePreset": "asan" },
     { "name": "tsan", "inherits": "base", "configurePreset": "tsan" }
   ]

@@ -1,0 +1,30 @@
+include(FetchContent)
+
+FetchContent_Declare(pybind11
+  URL https://github.com/pybind/pybind11/archive/refs/tags/v2.13.6.tar.gz
+  URL_HASH SHA256=e08cb87f4773da97fa7b5f035de8763abc656d87d5773e62f6da0587d1f0ec20
+  DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+# Find Python with CMake's modern FindPython, honouring Python_EXECUTABLE (the
+# python preset points it at .venv), so the module matches the venv's ABI.
+set(PYBIND11_FINDPYTHON ON CACHE BOOL "" FORCE)
+# (pybind11 2.13's own CMakeLists prints a cmake_minimum_required deprecation
+# notice at configure time; it is upstream and harmless.)
+FetchContent_MakeAvailable(pybind11)
+
+# The module links the static lob library into a shared object.
+set_target_properties(lob PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+pybind11_add_module(lob_python bindings.cpp)
+set_target_properties(lob_python PROPERTIES
+  OUTPUT_NAME lob
+  LIBRARY_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+target_link_libraries(lob_python PRIVATE lob::lob)
+target_compile_definitions(lob_python PRIVATE LOB_VERSION="${PROJECT_VERSION}")
+
+if(LOB_BUILD_TESTS)
+  add_test(NAME python.unittest
+    COMMAND ${Python_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -v)
+  set_tests_properties(python.unittest PROPERTIES
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR};LOB_FIXTURE_DIR=${PROJECT_SOURCE_DIR}/data/fixtures"
+    DEPENDS lob_python)
+endif()

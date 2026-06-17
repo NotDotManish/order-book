@@ -691,3 +691,29 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
 ### Also fixed: lazy error strings in `check_book`
 
 `check_book` built a description string for every level and order on every check (M4.7: 75% of `replay_cli`'s time). It now builds them in lambdas that run only on failure; messages are unchanged. The same applies to `ConservationChecker::end`. `replay_cli` on AAPL: 0.80 s → 0.27 s per mode.
+
+## M5: Python and the market-making backtest
+
+### M5.1 pybind11 module `lob`
+
+**Chosen.** `python/bindings.cpp` builds the module `lob` (pybind11 2.13 via FetchContent), behind the `LOB_BUILD_PYTHON` option and a `python` preset that points CMake's FindPython at `.venv/bin/python`, so the extension is built for exactly the interpreter that will import it.
+
+- **API mirrors the C++ engine.** The types are `Side`, `MsgType`, `RejectReason`, `CancelReason`, `OrderMsg`, `Trade`, `BookLevel`, `TopOfBook` and `RestingOrder`, all read-only from Python. `Engine` has `limit`, `market`, `cancel`, `reduce` and `process(OrderMsg)`, plus book queries (`best_bid`/`best_ask` return `None` for an empty side, `depth`, `order(id)`, `len`, `in`). Nothing is added to the engine itself; the binding is just one more `EventSink`, as the M1 design intended.
+- **Callbacks: duck-typed sink, methods resolved once.** The sink is any object with any subset of `on_accepted`, `on_trade`, `on_cancelled`, `on_reduced`, `on_rejected` and `on_top_of_book`. A C++ `PySink` looks the methods up when the `Engine` is created, so an event without a handler costs nothing per message, and a non-callable handler is a `TypeError` up front rather than mid-replay.
+- **Exceptions are held, then raised.** A Python exception thrown through `MatchingEngine::process` would unwind out of the middle of a match loop: a fill applied but its index entry not erased, a level not removed. The engine isn't written to be exception-safe against its sink, and shouldn't need to be. So `PySink` catches the first exception, skips the remaining callbacks for that message, lets the engine finish, and then rethrows from the Python call that sent it. The book is always consistent and the error still surfaces where the user expects it.
+- **Re-entrancy guard.** The C++ contract says sinks must not call back into the engine. In Python that is easy to do by accident (cancel a quote from inside `on_trade`), so the wrapper turns it into a `RuntimeError` instead of undefined behaviour.
+- **Lifetime.** The `Engine` holds a reference to its sink object, so the sink lives as long as the engine.
+- **Tests:** a stdlib `unittest` suite (`python/tests`) run by ctest under the `python` preset. It covers:
+  - events for every message type and reject reason
+  - book queries, sink variants, and both safety rules
+  - a cross-check that the CSV fixture gives exactly `csv_driver`'s summary
+
+  Removing the deferred rethrow fails two tests.
+- **Cost of crossing the boundary:** ~270 ns per engine call from a Python loop (vs ~45 ns of engine work), and ~200 ns more per Python callback that fires. So the M5.2 replay should run the historical stream through the engine in C++, in bulk, with Python only handling strategy decisions.
+
+**Alternatives.**
+- **Subclassing a bound `EventSink` with a pybind11 trampoline.** It's the idiomatic pybind11 pattern, but every event then does an override lookup, and exceptions propagate straight through the engine's loops.
+- **Returning a list of events from each call.** Simple, but it allocates a list per call even when nobody needs the events, and it isn't the callback interface the spec asks for.
+- **nanobind, or the Python C API directly.** nanobind is faster to compile and call but isn't on the approved list; the raw C API means far more code for the same thing.
+- **pytest.** Nicer, but not an approved dependency; `unittest` is enough.
+- **Building the module in every preset.** The default presets stay Python-free so a fresh clone builds without a venv.

@@ -48,7 +48,7 @@ Progress is tracked by milestone only.
 **Done when:** `docs/BENCHMARKS.md` has a clean before/after table and every number can be explained.
 
 ## M5: Python and the market-making backtest (v0.5.0)
-- [ ] M5.1 pybind11 module `lob` (CMake option): engine, submit/cancel, book queries, trade/fill callbacks
+- [x] M5.1 pybind11 module `lob` (CMake option): engine, submit/cancel, book queries, trade/fill callbacks
 - [ ] M5.2 Drive the historical replay from Python
 - [ ] M5.3 Market-making strategy: spread around mid, inventory skew, hard inventory limits
 - [ ] M5.4 Fill model: strategy orders rest in our engine alongside replayed flow; separate ID range; assumptions documented

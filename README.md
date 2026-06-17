@@ -121,7 +121,32 @@ The same work split across two threads: an intake thread reads and parses (ITCH 
 
 Options: `--format itch|csv` (default from the file extension), `--symbol SYM`, `--capacity N` (queue size, default 4096), `--depth N`. Counts and the final book go to stdout; timing and queue full/empty counts to stderr. ITCH input uses reconstruction mapping; matching mode needs the live book to decide each execution, so it stays in `replay_cli`.
 
-The Python setup will be documented here when it lands.
+### Python
+
+The engine is exposed to Python as the module `lob` (pybind11), built by the `python` preset against a local venv:
+
+```sh
+python3 -m venv .venv && .venv/bin/python -m pip install -r python/requirements.txt
+cmake --preset python && cmake --build --preset python
+ctest --preset python                                 # C++ tests plus the Python unittest suite
+export PYTHONPATH=$PWD/build/python/python
+```
+
+```python
+import lob
+
+class Printer:                       # any object; define only the events you need
+    def on_trade(self, t):
+        print(t)
+
+eng = lob.Engine(Printer())
+eng.limit(1, lob.Side.SELL, 10100, 50)
+eng.limit(2, lob.Side.BUY, 10100, 20)   # Trade(aggressor=2, resting=1, price=10100, qty=20, ...)
+eng.best_ask()                          # BookLevel(price=10100, qty=30)
+eng.order(1)                            # RestingOrder(id=1, side=SELL, price=10100, qty=30, ts=0)
+```
+
+`Engine` also has `market`, `cancel`, `reduce`, `process(OrderMsg)`, `best_bid`, `top`, `depth(side, n)`, `len(eng)` and `id in eng`. Callbacks available: `on_accepted`, `on_trade`, `on_cancelled`, `on_reduced`, `on_rejected`, `on_top_of_book`. An exception in a callback is raised after the engine finishes the message (the book is never left half-updated), and calling the engine from inside a callback raises `RuntimeError`.
 
 ## Benchmarks
 
