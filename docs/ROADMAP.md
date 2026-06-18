@@ -49,7 +49,7 @@ Progress is tracked by milestone only.
 
 ## M5: Python and the market-making backtest (v0.5.0)
 - [x] M5.1 pybind11 module `lob` (CMake option): engine, submit/cancel, book queries, trade/fill callbacks
-- [ ] M5.2 Drive the historical replay from Python
+- [x] M5.2 Drive the historical replay from Python
 - [ ] M5.3 Market-making strategy: spread around mid, inventory skew, hard inventory limits
 - [ ] M5.4 Fill model: strategy orders rest in our engine alongside replayed flow; separate ID range; assumptions documented
 - [ ] M5.5 Metrics: realised/unrealised P&L, inventory path, max |inventory|, fill counts, markouts (+1s/+10s/+60s)

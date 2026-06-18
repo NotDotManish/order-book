@@ -27,4 +27,11 @@ if(LOB_BUILD_TESTS)
   set_tests_properties(python.unittest PROPERTIES
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR};LOB_FIXTURE_DIR=${PROJECT_SOURCE_DIR}/data/fixtures"
     DEPENDS lob_python)
+  # The example script must keep working (on the committed fixture).
+  add_test(NAME python.example_replay_day
+    COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/examples/replay_day.py
+      ${PROJECT_SOURCE_DIR}/data/fixtures/itch/basic_session.itch --symbol TEST)
+  set_tests_properties(python.example_replay_day PROPERTIES
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}"
+    PASS_REGULAR_EXPRESSION "matched exactly by the engine 4 \\(100.000%\\)")
 endif()
