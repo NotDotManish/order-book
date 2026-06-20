@@ -818,3 +818,24 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
 - **Markouts from the 1 s samples** (`merge_asof` to the next step). Simpler, but ±1 s error on a 1 s horizon is meaningless.
 - **Markouts against the next trade price.** Noisy (bid/ask bounce); the mid is the standard reference.
 - **Sharpe ratio.** One trading day of intraday P&L isn't a meaningful sample for an annualised ratio. Drawdown and inventory statistics describe this day's risk without pretending otherwise.
+
+### M5.6 Experiments
+
+**Chosen.** `lob_backtest/experiments.py` (one full-day backtest → one row of metrics), `lob_backtest/plots.py` (matplotlib, headless) and `python/experiments/run_experiments.py`, which runs every experiment and writes `results/*.csv` plus experiment-named PNGs. 26 backtests in ~22 s, byte-identical tables on rerun.
+
+- **Grid: half-spread {1, 2, 3, 5}¢ × limit {250, 500, 1,000, 2,000}**, as the spec asks, with the **skew scaled to the limit** (a fixed $0.01 reservation shift at the limit). With a fixed per-share skew, a bigger limit would also mean a much stronger maximum skew, and the grid would mix two effects. The M5.5 default (0.02 per share) was so small that the limit did all the work, so skew also gets its own sweep.
+- **Two one-parameter sweeps around a base fixed in advance** (1¢, limit 1,000): skew, and requote interval. The base is the default, not the grid's best cell. Picking the best of 16 on the same day and then tuning around it would be overfitting one day of data.
+- **Charts follow one visual system**:
+  - a validated colour-blind-safe categorical order, plus marker shapes as a second cue
+  - legends below the plot area and direct labels where the lines are furthest apart
+  - one y-axis per chart: inventory and P&L are two stacked panels, not a dual axis
+  - true minus signs on money (−$1,000)
+  - every chart checked by eye for collisions after rendering; two layouts were fixed that way
+
+  Every chart's data is committed as CSV next to it. PNG metadata carries only the matplotlib version; there are no dates anywhere in `results/`.
+- **A ctest runs the whole pipeline on the fixture** (`--quick`, 9 tiny backtests) so the scripts and plotting can't rot.
+
+**Alternatives.**
+- **Optimising parameters (search for the best cell).** One day, in-sample: the "optimum" would describe noise. The grid is for understanding the trade-offs, not for picking a winner.
+- **Interactive charts (HTML).** The deliverable is committed plots referenced from Markdown; static PNGs render on GitHub and in PDFs.
+- **Parallel runs (multiprocessing).** 22 s doesn't need it.

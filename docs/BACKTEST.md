@@ -1,6 +1,6 @@
 # Market-making backtest
 
-Progress: M5.3 strategy ✓ · M5.4 fill model ✓ · M5.5 metrics ✓ · M5.6 experiments · M5.7 write-up
+Progress: M5.3 strategy ✓ · M5.4 fill model ✓ · M5.5 metrics ✓ · M5.6 experiments ✓ · M5.7 write-up
 
 Data: Nasdaq TotalView-ITCH 5.0 sample day, AAPL (not redistributed; see [data/README.md](../data/README.md)).
 
@@ -56,6 +56,56 @@ AAPL, half-spread $0.01, 100 shares per quote, skew 0.02 price units ($0.000002)
 
 **Reading it.** The strategy earns its edge, about half a cent per share, for providing liquidity. But one second after the average fill the mid has moved about 1.15 ¢ against it, and the drift continues to 60 s. The fills are adversely selected: the strategy is filled most when the price is about to move through its quote. Some fills even have negative edge (down to −3 ¢): quotes that went stale within the 1 s requote interval and were picked off by orders priced through them. The loss is inventory P&L, not spread. M5.6 sweeps spread width and inventory limit to see whether a wider spread or tighter limit changes that balance.
 
+## Experiments
+
+`python/experiments/run_experiments.py` runs 26 full-day backtests (about 22 s) and writes every table and chart to `results/`. Rerunning gives byte-identical tables. Base parameters: half-spread $0.01, 100 shares per quote, inventory limit 1,000, reservation price shifted $0.01 at the limit, requote every 1 s. One day of one stock: these describe that day in-sample; they are not estimates of future performance.
+
+### Spread width × inventory limit (`results/spread_limit_grid.csv`)
+
+Skew scaled with the limit (reservation shift $0.01 at the limit).
+
+![Total P&L by spread and inventory limit](../results/spread_vs_pnl.png)
+
+| Half-spread | Limit 250 | Limit 500 | Limit 1,000 | Limit 2,000 | Fills (limit 1,000) |
+|---:|---:|---:|---:|---:|---:|
+| 1¢ | −$6,541 | −$7,269 | −$7,779 | −$8,034 | 10,626 |
+| 2¢ | −$3,246 | −$3,578 | −$3,289 | −$3,384 | 5,211 |
+| 3¢ | −$1,483 | −$1,207 | −$733 | −$1,275 | 2,529 |
+| 5¢ | −$203 | −$193 | −$153 | −$249 | 942 |
+
+- **No setting made money on this day.** Losses shrink from about −$7k at a 1¢ half-spread to about −$200 at 5¢.
+- **Spread width dominates; the inventory limit is second-order.** Across limits, a column varies by at most about $1.5k, and not monotonically: at 1¢ the tightest limit loses least, at 3¢ the 1,000-share limit does. Time at the limit is 3–5% of steps with a 250-share limit and essentially zero at 2,000 (which is never reached).
+
+![Where the P&L comes from](../results/pnl_decomposition.png)
+
+- **Every setting earns the spread and loses more on inventory.** Wider quotes mostly lose less by **trading less**: fills fall about 11× from 1¢ to 5¢, while the loss per share traded improves only from −1.06¢ to −0.25¢ (limit 1,000; −0.25¢ to −0.41¢ at 5¢ across limits).
+
+![Markouts by spread](../results/markouts_by_spread.png)
+
+- **Adverse selection at every width.** At 1–3¢ the edge at fill is only +0.5–0.6¢ per share: quotes away from the touch are reached only once the market has moved toward them. One second later the average fill is underwater (−0.5 to −0.7¢) and keeps losing to +60 s. At 5¢ the edge is +1.0¢, the +1 s markout is close to zero, and by +60 s fills are slightly positive at the wider limits. The wider quote is reached mostly by moves that partly revert.
+
+### Inventory skew (`results/skew_sweep.csv`)
+
+Reservation shift at the limit 0 to 4¢; half-spread 1¢, limit 1,000.
+
+![P&L by inventory skew](../results/skew_vs_pnl.png)
+
+More skew helps slightly (−$8,367 with no skew → −$7,262 with a 4¢ shift). Spread capture falls a little and inventory losses fall more; at 4¢ the limit is no longer reached (max |inventory| 786). It doesn't change the sign of the result.
+
+### Requote interval (`results/requote_interval.csv`)
+
+Requote every 0.1, 0.25, 1 or 5 s; half-spread 1¢, limit 1,000.
+
+![P&L by requote interval](../results/requote_interval_vs_pnl.png)
+
+Faster requoting earns more spread (+$4,921 at 0.1 s vs +$3,617 at 1 s): quotes track the touch, so more of them sit at the front of the market. It also takes proportionally more inventory losses, so the total barely moves (−$7.8k to −$8.2k). Requoting only every 5 s halves both fills and losses (−$4,055). Stale quotes are not what drives the loss; the adverse move after a fill is.
+
+### The base run through the day
+
+![Inventory and P&L through the day](../results/inventory_path.png)
+
+Inventory mean-reverts within the limit, hitting it a few times, but the marked P&L falls steadily all day. The steepest stretches are the first hour after the open and **14:00**, when the Federal Reserve's FOMC statement was scheduled that day. A market maker quoting tight through a scheduled macro announcement is filled exactly as the price jumps.
+
 ## Results
 
-_Coming in M5.6–M5.7._
+_Full write-up (why the strategy loses, what would change it) in M5.7._
