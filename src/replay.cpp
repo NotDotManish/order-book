@@ -1,5 +1,7 @@
 #include "lob/replay.hpp"
 
+#include <algorithm>
+#include <stdexcept>
 #include <utility>
 
 namespace lob {
@@ -87,6 +89,10 @@ void Replayer::send(const Event& e, const OrderMsg& m) {
         }
     }
     for (const auto& [msg, reason] : tap_.rejected) {
+        if (is_strategy_id(msg.id)) {
+            ++stats_.strategy_rejects; // e.g. cancelling a quote that just filled: the strategy's concern
+            continue;
+        }
         ++stats_.engine_rejects;
         ++stats_.rejects_by_reason[static_cast<std::size_t>(reason)];
         issue(IssueKind::Reject, e, msg.id,
@@ -97,8 +103,79 @@ void Replayer::send(const Event& e, const OrderMsg& m) {
               "feed add crossed the book and traded " + std::to_string(tap_.captured.size()) +
                   " time(s)");
     }
+    for (const Trade& t : tap_.captured) {
+        if (is_strategy_id(t.resting_id)) {
+            ++stats_.strategy_fills;
+            stats_.strategy_fill_shares += t.qty;
+        }
+    }
     stats_.engine_trades = tap_.trades;
     stats_.engine_trade_shares = tap_.trade_shares;
+}
+
+void Replayer::send_feed_limit(const Event& e, const OrderMsg& m) {
+    if (strategy_active_) {
+        // Strategy quotes on the other side that this feed order is priced
+        // through. Nasdaq's own book never crosses, so these are normally
+        // strategy orders only; stop at the first feed order (if the feed itself
+        // crossed, the engine trades it and validation reports it as before).
+        const OrderBook::Levels& opp = engine_.book().levels(opposite(m.side));
+        const auto crosses = [&](Price p) { return m.side == Side::Buy ? p <= m.price : p >= m.price; };
+        Qty strategy_qty = 0;
+        std::vector<OrderId> crossed;
+        bool feed_order_reached = false;
+        for (auto lvl = opp.begin(); lvl != opp.end() && crosses(lvl->first) && !feed_order_reached; ++lvl) {
+            for (const RestingOrder& o : lvl->second) {
+                if (!is_strategy_id(o.id)) {
+                    feed_order_reached = true;
+                    break;
+                }
+                strategy_qty += o.qty;
+                crossed.push_back(o.id);
+            }
+        }
+        if (strategy_qty > 0) {
+            // The feed order would have traded with the quotes it is priced
+            // through: fill them with a synthetic aggressor of at most their
+            // total size (so it trades only with them and never rests).
+            const std::uint64_t fills_before = stats_.strategy_fills;
+            send(e, OrderMsg::limit(kAggressorIdBit | m.id, m.side, m.price, std::min(strategy_qty, m.qty), m.ts));
+            stats_.strategy_fills_on_crossing_adds += stats_.strategy_fills - fills_before;
+            // Whatever is left of those quotes is priced through the market: cancel it.
+            for (const OrderId id : crossed) {
+                if (engine_.book().contains(id)) {
+                    send(e, OrderMsg::cancel(id, m.ts));
+                    ++stats_.strategy_orders_crossed_out;
+                }
+            }
+        }
+    }
+    send(e, m); // the feed order rests with its full size, as the feed says
+}
+
+void Replayer::submit(const OrderMsg& m) {
+    if (mode_ != ReplayMode::Matching) {
+        throw std::logic_error("strategy orders need matching mode (feed executions must be matched by the engine)");
+    }
+    if (!is_strategy_id(m.id)) {
+        throw std::invalid_argument("strategy order IDs must be in [2^62, 2^63)");
+    }
+    if (m.type == MsgType::Market) {
+        throw std::invalid_argument("strategy market orders are not supported: they would take the feed's liquidity");
+    }
+    if (m.type == MsgType::Limit) {
+        const BookLevel opp = m.side == Side::Buy ? engine_.book().best_ask() : engine_.book().best_bid();
+        if (!opp.empty() && (m.side == Side::Buy ? m.price >= opp.price : m.price <= opp.price)) {
+            throw std::invalid_argument("strategy limit order would cross the book (orders must be post-only)");
+        }
+    }
+    strategy_active_ = true;
+    ++stats_.strategy_messages;
+    Event e;
+    e.ts = m.ts;
+    e.type = '*'; // marks strategy messages in issue reports
+    e.ref = m.id;
+    send(e, m);
 }
 
 void Replayer::check_after(const Event& e) {
@@ -147,7 +224,11 @@ void Replayer::apply(const Event& e) {
             issue(IssueKind::Unresolved, e, e.ref, "replace of an order the book does not know");
         }
         for (const OrderMsg& m : ops.view()) {
-            send(e, m);
+            if (m.type == MsgType::Limit && mode_ == ReplayMode::Matching) {
+                send_feed_limit(e, m);
+            } else {
+                send(e, m);
+            }
         }
     }
     check_after(e);
@@ -174,9 +255,18 @@ void Replayer::match_execution(const Event& e) {
         issue(IssueKind::NotResting, e, e.ref, "executed order is not resting");
         return;
     }
+    // Priority is judged among the feed's own orders: strategy orders (M5.4) are
+    // not in Nasdaq's book. Without strategy orders these loops stop at once.
     const OrderBook::Levels& levels = book.levels(loc->side);
-    const bool at_best = loc->level == levels.begin();
-    const bool at_front = at_best && &loc->level->second.front() == &*loc->handle;
+    bool at_best = true;
+    for (auto lvl = levels.begin(); lvl != loc->level && at_best; ++lvl) {
+        at_best = std::all_of(lvl->second.begin(), lvl->second.end(),
+                              [](const RestingOrder& o) { return is_strategy_id(o.id); });
+    }
+    bool at_front = at_best;
+    for (auto o = loc->level->second.begin(); at_front && &*o != &*loc->handle; ++o) {
+        at_front = is_strategy_id(o->id);
+    }
     if (!at_front || e.shares > loc->handle->qty) {
         // Visible price-time priority does not explain this execution (or the data
         // is inconsistent, which the Reduce's reject will report). Apply it as the
@@ -193,19 +283,35 @@ void Replayer::match_execution(const Event& e) {
     }
 
     // Let the engine choose: an incoming market order on the opposite side.
+    // Strategy orders ahead of the executed order (better price, or earlier at
+    // the same price) fill first; the executed order gets the rest.
     const Side resting_side = loc->side;
     const Price display_price = loc->level->first;
     const OrderId aggressor = kAggressorIdBit | e.match;
     send(e, OrderMsg::market(aggressor, opposite(resting_side), e.shares, e.ts));
 
-    const bool exact = tap_.captured.size() == 1 && tap_.captured[0].resting_id == e.ref &&
-                       tap_.captured[0].price == display_price &&
-                       tap_.captured[0].qty == e.shares && tap_.captured[0].aggressor_id == aggressor;
-    if (exact) {
+    Qty strategy_qty = 0, executed_qty = 0;
+    bool only_expected = true; // every trade was against a strategy order or the executed order at its price
+    for (const Trade& t : tap_.captured) {
+        only_expected = only_expected && t.aggressor_id == aggressor;
+        if (is_strategy_id(t.resting_id)) {
+            strategy_qty += t.qty;
+            ++stats_.strategy_fills_on_executions;
+        } else if (t.resting_id == e.ref && t.price == display_price) {
+            executed_qty += t.qty;
+        } else {
+            only_expected = false;
+        }
+    }
+    if (only_expected && executed_qty + strategy_qty == e.shares) {
         ++stats_.matched;
     } else {
         ++stats_.trade_mismatches;
         issue(IssueKind::TradeMismatch, e, e.ref, "engine traded something other than the executed order");
+    }
+    if (strategy_qty > 0) {
+        // No market impact: the feed order still executes everything the feed says.
+        send(e, OrderMsg::reduce(e.ref, strategy_qty, e.ts));
     }
     if (e.kind == EventKind::OrderExecutedWithPrice && e.price != display_price) {
         ++stats_.exec_price_differs;
@@ -256,6 +362,16 @@ void print_report(std::FILE* out, const Replayer& r) {
                      ull(s.exc_not_resting), ull(s.exc_not_best), ull(s.exc_not_front));
         std::fprintf(out, "  C price differs     %llu (expected: executed at a price other than display)\n",
                      ull(s.exec_price_differs));
+    }
+
+    if (s.strategy_messages != 0) {
+        std::fprintf(out, "Strategy (orders resting alongside the feed)\n");
+        std::fprintf(out, "  messages            %llu sent, %llu rejected\n", ull(s.strategy_messages),
+                     ull(s.strategy_rejects));
+        std::fprintf(out, "  fills               %llu (%lld shares): %llu ahead of executed orders, %llu by crossing feed orders\n",
+                     ull(s.strategy_fills), static_cast<long long>(s.strategy_fill_shares),
+                     ull(s.strategy_fills_on_executions), ull(s.strategy_fills_on_crossing_adds));
+        std::fprintf(out, "  quotes crossed out  %llu\n", ull(s.strategy_orders_crossed_out));
     }
 
     std::fprintf(out, "Validation\n");

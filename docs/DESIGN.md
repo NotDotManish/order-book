@@ -771,3 +771,26 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
 - **Quote at the touch (join the best bid/ask) instead of mid ± spread.** Simpler, but the spread would be set by the market, not by the strategy, which removes the main parameter to study.
 - **Soft limits only (stronger skew near the limit).** It doesn't *guarantee* the bound; a hard clip does.
 - **Cancel/replace on every requote.** Simpler, but it would throw away queue priority every time, and in a price-time book that decides whether you get filled at all.
+
+### M5.4 Fill model: strategy orders in the replay's engine
+
+**Chosen.** `Replayer::submit(OrderMsg)` (Python: `ItchReplay.submit`) puts strategy orders (IDs in [2⁶², 2⁶³)) into the same engine as the replayed feed, in matching mode. Full description and assumptions: [BACKTEST.md](BACKTEST.md#fill-model).
+
+- **Executions:** the feed execution's market order now meets strategy quotes first when they are better priced or earlier in the queue. The executed feed order is then reduced by what the strategy took, so it executes exactly what the feed says. **Our fill is additional volume (no market impact)**, and the feed's book stays identical to Nasdaq's.
+- **Priority among feed orders only:** the "front of the queue / best price" test for an execution skips strategy orders. Without that, any quote inside the spread would turn every later execution on that side into a priority exception and the strategy would never be filled. Cost without a strategy: the loops stop at their first step.
+- **Feed orders priced through a quote:** a synthetic aggressor (`2⁶³ | ref`, sized at most the quotes' total so it never rests) fills the crossed quotes best-first; any remainder of those quotes is cancelled (it's priced through the market); the feed order then rests in full. Ignoring these would drop exactly the fills a market maker regrets most (the price moving through its quote), biasing P&L upward: 3,045 of 10,493 AAPL fills are of this kind.
+- **Guard rails in `submit`:** matching mode only; strategy ID range; no market orders; a limit that would cross the book is rejected (post-only). Any of those would let the strategy take the feed's liquidity and desynchronise the replay. Rejects of strategy messages (e.g. cancelling a quote that just filled) are counted separately and aren't violations. The report gets a strategy section only when a strategy took part, so existing golden outputs are unchanged.
+- **Python side:**
+  - `MarketMaker.requote` now sends all cancels before any new order (after a jump, a new bid could otherwise meet the strategy's own stale ask), and can `reconcile` against the book (`lookup=replay.order`) to drop quotes the replay cancelled.
+  - The driver computes the market from the feed's orders only (`feed_best`): quoting around a mid that includes your own quotes would be self-referential.
+- **Evidence:**
+  - Strategy-free and strategy runs of the AAPL day have identical feed statistics.
+  - Stepping both side by side, the feed's top 10 levels (strategy quantity removed) were identical at all 46,802 one-second comparisons. A first run showed 31 differences; the cause was the *comparison* reading the strategy's view before reconciling, not the replay.
+  - Ten C++ unit tests (behind/ahead in the queue, better price, exceptions, crossing adds and replaces, validation, report) and five Python tests on the fixture.
+  - Removing the top-up, or restoring the old priority check, fails two and four tests respectively.
+
+**Alternatives.**
+- **Strategy fills consume the feed order's execution** (the aggressor's size is fixed, so our fill takes from the historical counterparty). More conservative about volume, but the replayed book then diverges from Nasdaq's (the feed order keeps shares the feed says are gone), and later messages stop making sense.
+- **A rule-based fill model in Python** ("filled when the market trades through my price", optionally with a queue estimate). Ignores the engine, which the spec requires, and has to approximate queue position that the engine knows exactly.
+- **Ignoring feed orders priced through a quote.** Simpler, but biased: it drops the adverse fills.
+- **Letting the strategy take liquidity.** Not supported: the replay can't express an aggressor that wasn't in the data without inventing impact. A market-making strategy is passive by design.
