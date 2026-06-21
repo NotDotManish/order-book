@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.24)
 
 # Version follows milestones: M1 = 0.1.0 ... M6 = 1.0.0
 project(lob
-  VERSION 0.4.0
+  VERSION 0.5.0
   DESCRIPTION "Low-latency limit order book and matching engine"
   LANGUAGES CXX)
 

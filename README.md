@@ -33,7 +33,7 @@ Sub-milestone detail: [docs/ROADMAP.md](docs/ROADMAP.md).
 - [x] M2: Correctness (v0.2.0)
 - [x] M3: Historical replay (v0.3.0)
 - [x] M4: Performance and the lock-free queue (v0.4.0)
-- [ ] M5: Python and the market-making backtest (v0.5.0)
+- [x] M5: Python and the market-making backtest (v0.5.0)
 - [ ] M6: Polish (v1.0.0)
 
 ## Build and run
@@ -184,7 +184,14 @@ Full before/after tables, method and caveats (including thermal drift on a fanle
 
 ## Backtest results
 
-_Coming in M5._
+A two-sided market maker with inventory skew and hard limits, backtested on the Nasdaq ITCH day for AAPL with its quotes resting in the engine next to the replayed flow ([docs/BACKTEST.md](docs/BACKTEST.md)):
+
+![Where the P&L comes from](results/pnl_decomposition.png)
+
+- **It lost money at every setting tried**: about −$7.8k at a 1¢ half-spread (732k shares traded), shrinking to −$153 at 5¢.
+- **It earned the spread (+0.5¢ per share) but was adversely selected:** one second after a fill the mid had moved about 1.15¢ against it, so inventory losses exceeded spread capture.
+- **Spread width is the main lever, mostly through volume**; the inventory limit, skew and requote speed are second-order.
+- **60% of the loss came in two hours**, after the open and after the 14:00 FOMC announcement on a post-earnings day. One day, in-sample: these describe that day, not expected performance.
 
 ## Design decisions
 
@@ -203,5 +210,7 @@ Historical data is a public Nasdaq TotalView-ITCH 5.0 sample day from `emi.nasda
 - Intrusive order list and an open-addressing ID index: remove the remaining node-chasing and the hash's prime-modulo division (~21% of the remaining profile)
 - Flat price-level array indexed by tick (with a sliding window): replaces the `std::map` search that now dominates adds across many levels
 - Batched `head_` publication in the SPSC queue, and a busy-poll option for a dedicated matching core
+- Market-making signals: order-book imbalance / microprice in the reservation price, event-aware quoting around the open and scheduled announcements, and evaluation across many days and symbols out of sample
+- Maker rebates and a latency model in the backtest P&L
 - Thread pinning for measurements on Linux (`pthread_setaffinity_np`, isolated cores); macOS only allows a performance-core hint
 - _More to come as milestones land._

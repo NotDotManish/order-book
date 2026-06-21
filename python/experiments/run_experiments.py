@@ -11,8 +11,8 @@ Experiments (all on the same day, same fill model; base = half-spread $0.01,
   skew_sweep          reservation shift at the limit {0, 0.5, 1, 2, 4} cents, base otherwise
   requote_interval    requote every {100, 250, 1000, 5000} ms, base otherwise
 
-Outputs (named by experiment, no run dates): <name>.csv for every table and
-spread_vs_pnl.png, pnl_decomposition.png, markouts_by_spread.png,
+Outputs (named by experiment, no run dates): <name>.csv for every table
+(including pnl_by_time_of_day.csv for the base run) and spread_vs_pnl.png, pnl_decomposition.png, markouts_by_spread.png,
 inventory_path.png, skew_vs_pnl.png, requote_interval_vs_pnl.png.
 
 --quick runs a tiny version (for the ctest on the committed fixture).
@@ -28,6 +28,23 @@ from lob_backtest import plots
 from lob_backtest.experiments import skew_for, spread_limit_grid, sweep
 
 NS = 1_000_000_000
+
+
+def pnl_by_time_of_day(m, minutes):
+    """Change in marked P&L, fills and shares per time-of-day bucket (base run)."""
+    import pandas as pd
+
+    width = minutes * 60 * NS
+    path = m.path.assign(bucket=(m.path.ts // width) * width)
+    pnl = path.groupby("bucket").total.last().diff()
+    pnl.iloc[0] = path.groupby("bucket").total.last().iloc[0]  # from zero at the start
+    f = m.fills.assign(bucket=(m.fills.ts // width) * width, weighted=m.fills.markout_1s * m.fills.qty)
+    fills = f.groupby("bucket").agg(fills=("qty", "size"), shares=("qty", "sum"), weighted=("weighted", "sum"))
+    fills["markout_1s_cents"] = fills.weighted / fills.shares / 100  # share-weighted, like the summary
+    fills = fills.drop(columns="weighted")
+    df = pd.DataFrame({"pnl_change": pnl / 1}).join(fills).fillna(0).reset_index()
+    df.insert(0, "start", [f"{int(b // NS // 3600):02d}:{int(b // NS % 3600 // 60):02d}" for b in df.bucket])
+    return df.drop(columns="bucket")
 
 
 def main():
@@ -78,6 +95,7 @@ def main():
     m = compute_metrics(res, args.file)
     plots.inventory_path(m.path, base.max_inventory, out("inventory_path.png"),
                          f"Base strategy through the day ({res.symbol}: half-spread 1¢, limit {base.max_inventory:,})")
+    save(pnl_by_time_of_day(m, minutes=30), "pnl_by_time_of_day")
 
     n = len(grid) + len(skew) + len(req) + 1
     print(f"{n} backtests in {time.perf_counter() - started:.1f} s; tables and plots in {args.out}/")

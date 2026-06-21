@@ -54,7 +54,7 @@ Progress is tracked by milestone only.
 - [x] M5.4 Fill model: strategy orders rest in our engine alongside replayed flow; separate ID range; assumptions documented
 - [x] M5.5 Metrics: realised/unrealised P&L, inventory path, max |inventory|, fill counts, markouts (+1s/+10s/+60s)
 - [x] M5.6 Experiments: grid over spread width and inventory limit; plots in `results/`
-- [ ] M5.7 `docs/BACKTEST.md`: setup, assumptions, results, why it made or lost money, limitations
+- [x] M5.7 `docs/BACKTEST.md`: setup, assumptions, results, why it made or lost money, limitations
 
 **Done when:** a plot plus a short write-up explains the strategy's profitability and inventory risk.
 

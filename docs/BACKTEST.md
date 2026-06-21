@@ -1,8 +1,19 @@
 # Market-making backtest
 
-Progress: M5.3 strategy ✓ · M5.4 fill model ✓ · M5.5 metrics ✓ · M5.6 experiments ✓ · M5.7 write-up
+Progress: M5.3 strategy ✓ · M5.4 fill model ✓ · M5.5 metrics ✓ · M5.6 experiments ✓ · M5.7 write-up ✓
 
 Data: Nasdaq TotalView-ITCH 5.0 sample day, AAPL (not redistributed; see [data/README.md](../data/README.md)).
+
+## Summary
+
+A two-sided market maker (quotes around a reservation price skewed by inventory, hard inventory limits) was backtested on one full Nasdaq day of AAPL, with its orders resting in the C++ matching engine next to the replayed order flow, so fills come from real price-time priority.
+
+![Where the P&L comes from](../results/pnl_decomposition.png)
+
+- **It lost money at every setting tried:** about −$7.8k at a 1¢ half-spread (10.6k fills, 732k shares), shrinking to −$153 at 5¢ (942 fills). No spread, inventory limit, skew or requote interval in the grid was profitable.
+- **It earned the spread, and lost more on inventory.** Every fill was on average +0.5¢ better than the mid just before it, but one second later the mid had moved about 1.15¢ against it. That is adverse selection: passive quotes get filled most when the price is about to move through them.
+- **Spread width is the main lever, mostly through volume.** Wider quotes trade about 11× less from 1¢ to 5¢ and lose less per share (−1.06¢ → −0.25¢). The inventory limit, skew and requote speed are second-order.
+- **The losses are concentrated:** 60% came in two of the 6.5 hours, the first hour after the open and the hour after the 14:00 FOMC announcement, on a post-earnings day. A maker rebate (not modelled) would bring the widest setting to about break-even, but not the others.
 
 ## Setup
 
@@ -39,9 +50,9 @@ Computed by `lob_backtest.compute_metrics` (`python/lob_backtest/metrics.py`). M
 - **Inventory risk:** final, maximum and mean |inventory| (at requote steps), share of steps at the limit, maximum drawdown of the marked P&L path.
 - **Fill counts:** buys and sells, shares, dollar volume; and from the replay, how each fill happened (ahead of an executed order vs a feed order priced through the quote).
 
-## First result (default parameters)
+## First run (M5.5 defaults)
 
-AAPL, half-spread $0.01, 100 shares per quote, skew 0.02 price units ($0.000002) per share, limit 1,000 shares, requote every 1 s from 09:30 to 15:59.
+This run predates the experiments and uses a smaller skew (0.02 price units per share, a $0.002 shift at the limit) than their base ($0.01 at the limit). AAPL, half-spread $0.01, 100 shares per quote, skew 0.02 price units ($0.000002) per share, limit 1,000 shares, requote every 1 s from 09:30 to 15:59.
 
 | Metric | Value |
 |---|---:|
@@ -106,6 +117,71 @@ Faster requoting earns more spread (+$4,921 at 0.1 s vs +$3,617 at 1 s): quotes 
 
 Inventory mean-reverts within the limit, hitting it a few times, but the marked P&L falls steadily all day. The steepest stretches are the first hour after the open and **14:00**, when the Federal Reserve's FOMC statement was scheduled that day. A market maker quoting tight through a scheduled macro announcement is filled exactly as the price jumps.
 
-## Results
+### P&L by time of day (`results/pnl_by_time_of_day.csv`)
 
-_Full write-up (why the strategy loses, what would change it) in M5.7._
+Base run, 30-minute buckets.
+
+| Start | P&L change | Fills | Shares | Markout +1 s (¢/share) |
+|---|---:|---:|---:|---:|
+| 09:30 | −$1,354 | 2,007 | 135,769 | −1.02 |
+| 10:00 | −$1,585 | 1,293 | 84,895 | −0.46 |
+| 10:30 | −$448 | 752 | 52,098 | −0.48 |
+| 11:00 | −$280 | 717 | 50,147 | −0.51 |
+| 11:30 | −$467 | 503 | 36,259 | −0.62 |
+| 12:00 | −$260 | 457 | 32,214 | −0.55 |
+| 12:30 | −$211 | 485 | 33,192 | −0.45 |
+| 13:00 | −$279 | 422 | 26,574 | −0.68 |
+| 13:30 | −$154 | 386 | 25,690 | −0.17 |
+| 14:00 | −$1,062 | 1,228 | 83,116 | −0.74 |
+| 14:30 | −$669 | 967 | 62,360 | −0.69 |
+| 15:00 | −$320 | 690 | 54,740 | −0.71 |
+| 15:30 | −$690 | 719 | 54,999 | −0.64 |
+
+Every bucket lost money. The first hour lost $2,939 (38% of the day) and 14:00–15:00 lost $1,731 (22%). Fills spike in the same windows, and the open has the worst markout (−1.02¢ in its first 30 minutes).
+
+## Why the strategy lost money
+
+1. **Adverse selection outweighs the spread.** With the base parameters, the average fill was +0.49¢ per share better than the mid just before it, and −0.66¢ one second later: the mid moved about 1.15¢ against the fill within a second, and the drift continued to −1.24¢ at 60 s. A market maker profits only if its edge exceeds the move that follows its fills. Here it doesn't, at any spread up to 3¢.
+2. **Price-time priority decides *which* fills a passive quote gets.** A quote that joins the back of a price level is filled only once the orders ahead of it are gone, which happens mostly when the level is about to break. A quote alone at a better price is first in line for every incoming order, including the informed ones. And 29% of base-run fills (3,039 of 10,626) were feed orders priced *through* the quote, by definition the moment the price moved past it. That share falls with wider quotes (14% at 5¢), which is part of why their markouts are better.
+3. **The day was unusually hostile to a passive market maker.** AAPL reported earnings after the previous close; the day's range was $160.29–$166.12. The Federal Reserve's FOMC statement was scheduled for 14:00. 60% of the loss came in the first hour and the hour after 14:00, when prices moved fastest and fills spiked.
+4. **The obvious levers don't fix it.**
+   - Wider quotes raise the edge (to +1.03¢ at 5¢) but lose mainly by trading less.
+   - Faster requoting (0.1 s) earns more spread and loses as much more on inventory.
+   - Stronger skew trims the loss by about 13%.
+   - The inventory limit changes the result by at most $1.5k.
+
+   None of them gives the strategy information about *when* the price is about to move, which is what it lacks.
+5. **Costs and credits not modelled.** Nasdaq pays a rebate to orders that add displayed liquidity, of the order of $0.002–0.003 per share for high-volume tiers (lower tiers less). Illustrative arithmetic on the grid's limit-1,000 row (not part of the backtest):
+
+   | Half-spread | Shares traded | P&L | + $0.002/share | + $0.003/share |
+   |---:|---:|---:|---:|---:|
+   | 1¢ | 732,053 | −$7,779 | −$6,315 | −$5,583 |
+   | 2¢ | 343,134 | −$3,289 | −$2,603 | −$2,260 |
+   | 3¢ | 172,982 | −$733 | −$387 | −$214 |
+   | 5¢ | 60,687 | −$153 | −$32 | +$29 |
+
+   A rebate reaches break-even only for the widest, least active setting. It doesn't change the conclusion.
+
+## What would change the result
+
+Suggestions, not implemented:
+
+- **A short-term price signal in the reservation price.** Order-book imbalance or the microprice (mid weighted by the sizes at the touch), and recent aggressive flow, predict the next move over seconds. Skewing quotes away from the side about to be run over attacks adverse selection directly, which none of the tested parameters does.
+- **Event-aware quoting.** Wider quotes or no quotes in the first minutes after the open and around scheduled announcements, where 60% of this day's loss came from.
+- **Queue-aware placement.** Quote where the strategy can be early in the queue (e.g. not joining a long level at the touch) and keep resting orders longer, rather than relying on inside-the-spread prices that put it first in line for informed flow.
+- **Evaluation across many days and symbols, out of sample.** One post-earnings, FOMC day of one stock says little about an average day; parameters should be chosen on one set of days and judged on another.
+- **Rebates and fee tiers in the P&L**, and a latency model for quote placement and cancellation.
+
+## Limitations of these results
+
+- **One symbol, one day, in-sample.** Every number describes this day; nothing here estimates expected performance, and no parameter was tuned on held-out data.
+- **An atypical day** (post-earnings, FOMC), probably worse than average for a passive strategy.
+- **The fill model leans optimistic:**
+  - no market impact (fills are extra volume)
+  - zero latency
+  - queue position ignoring hidden and reserve orders that would really sit ahead
+  - the strategy can never be filled by hidden-order executions it couldn't see either way
+
+  Ignoring rebates leans the other way. Since the strategy lost money under mostly optimistic assumptions, a live version would likely do no better without the changes above.
+- **Nasdaq's book only**, not the consolidated market: the mid used for edge and markouts is Nasdaq's mid, and the strategy can't trade on other venues.
+- **Discrete reaction:** the strategy acts only every `step_ms` and can't react to its own fill until the next step.
