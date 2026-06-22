@@ -874,3 +874,22 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
   - Scans for camelCase functions, non-PascalCase types and non-`k` constants found two test constants (`S1`, `S2` → `kQuote1`, `kQuote2`).
   - Private class members already use a trailing underscore; fields of small nested structs don't, by convention.
 - **Warnings:** zero under the project's `-Wall -Wextra -Wpedantic` in debug, release, asan, tsan and python. A one-off full build with `-Wshadow` also reported zero in the project's own code. It wasn't added to the permanent flags, which stay as specified.
+
+### M6.3 Continuous integration
+
+**Chosen.** `.github/workflows/ci.yml`: on every push and pull request, Ubuntu 24.04 builds and tests the `debug` and `tsan` presets with GCC and Clang (four jobs, `fail-fast: false` so one failure doesn't hide the others). Tests that need the non-redistributed ITCH day skip themselves; the rest run on committed fixtures.
+
+- **TSan on recent Ubuntu kernels** needs `vm.mmap_rnd_bits=28`: newer kernels randomise mmap addresses with more bits than TSan's shadow layout allows, and every TSan binary would abort with "unexpected memory mapping".
+- **Checked before any push.** The workflow's steps were replayed in Ubuntu 24.04 containers with Ubuntu's own GCC 13.3 and Clang 18.1, on ARM64 natively and on x86-64 under emulation (GitHub's runners are x86-64). Until then the project had only been built with Apple Clang. That surfaced four real issues:
+  1. **`-Wmissing-field-initializers`** (GCC 13, Clang 18): a designated initializer omitted `std::optional` fields that had no default member initializer. Fixed by giving them `{}` defaults.
+  2. **`-Wcomment`** (GCC): a usage example in a `//` comment ended lines with `\`, which splices the next line into the comment.
+  3. **`-Wunused-result`** (GCC with glibc): glibc marks `fread` must-use, and GCC deliberately ignores a `(void)` cast. The test now asserts on the result.
+  4. **A platform-dependent "deterministic" random stream (x86-64 only).** The differential test's generator built messages as `limit(id, side(), uniform(...), qty(), ts)`, with several random draws as arguments of one call. **C++ leaves argument evaluation order unspecified**: Clang and GCC on ARM64 evaluated left to right, GCC on x86-64 right to left, so the same seed gave different streams. The differential tests still passed (engine and reference saw the same stream), but the test pinning the stream's hash, written for exactly this, failed on x86-64. Every draw is now its own statement in left-to-right order, so the pinned stream is unchanged and identical on all platforms.
+
+  After the fixes, 0 warnings and every test passes in all four CI combinations on ARM64, in debug with GCC and Clang on x86-64, and in every local preset.
+- **No status badge in the README:** it needs the repository's GitHub URL, which the repo doesn't know. It's a one-line addition once the repo is pushed.
+
+**Alternatives.**
+- **macOS runners as well.** Already covered locally on every change; Linux runners are faster and cheaper, and Linux is where the portability risk was.
+- **A clang-format check in CI.** Different clang-format versions format slightly differently: the local version is 23, Ubuntu 24.04 ships 18. Enforcing format in CI would need a pinned clang-format, so it's left as a suggestion.
+- **Release and asan presets in CI.** The spec asks for debug and tsan; release adds `-march=native`, which is meaningless on shared runners, and asan is covered locally.

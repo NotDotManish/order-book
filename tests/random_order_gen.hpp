@@ -6,6 +6,11 @@
 // standard, but std::uniform_int_distribution is implementation-defined (libc++
 // and libstdc++ differ). So all draws go through `uniform()` below, built only on
 // raw mt19937_64 output: the same seed gives the same stream on every platform.
+//
+// Every random draw is also made in its own statement, never as one of several
+// arguments to a call: C++ leaves argument evaluation order unspecified (GCC on
+// x86-64 evaluates right to left, Clang left to right), which would make the
+// stream platform-dependent. The order below is left to right.
 
 #include "lob/types.hpp"
 
@@ -65,12 +70,15 @@ public:
             return limit();
         }
         if (r < p_.pct_limit + p_.pct_market) {
-            return OrderMsg::market(next_id_++, side(), qty(), ts_);
+            const Side s = side();
+            const Qty q = qty();
+            return OrderMsg::market(next_id_++, s, q, ts_);
         }
         if (r < p_.pct_limit + p_.pct_market + p_.pct_reduce && !live_.empty()) {
             const OrderId id = live_[static_cast<std::size_t>(
                 uniform(0, static_cast<std::int64_t>(live_.size()) - 1))];
-            return OrderMsg::reduce(id, uniform(1, p_.small_qty_max), ts_);
+            const Qty by = uniform(1, p_.small_qty_max);
+            return OrderMsg::reduce(id, by, ts_);
         }
         return live_.empty() ? limit() : cancel_live();
     }
@@ -90,8 +98,10 @@ private:
     OrderMsg limit() {
         const OrderId id = next_id_++;
         live_.push_back(id); // may fill immediately; a later cancel then exercises UnknownId
-        return OrderMsg::limit(id, side(), uniform(p_.mid - p_.half_band, p_.mid + p_.half_band),
-                               qty(), ts_);
+        const Side s = side();
+        const Price px = uniform(p_.mid - p_.half_band, p_.mid + p_.half_band);
+        const Qty q = qty();
+        return OrderMsg::limit(id, s, px, q, ts_);
     }
 
     // Cancel a random ID from the pool (swap-and-pop). It may already have filled.
@@ -106,30 +116,50 @@ private:
 
     OrderMsg invalid() {
         switch (uniform(0, 6)) {
-        case 0: // non-positive qty
-            return OrderMsg::limit(next_id_++, side(), p_.mid, -uniform(0, 5), ts_);
-        case 1: // non-positive limit price
-            return OrderMsg::limit(next_id_++, side(), -uniform(0, 5), qty(), ts_);
-        case 2: // market with non-positive qty
-            return OrderMsg::market(next_id_++, side(), -uniform(0, 5), ts_);
+        case 0: { // non-positive qty
+            const Side s = side();
+            const Qty q = -uniform(0, 5);
+            return OrderMsg::limit(next_id_++, s, p_.mid, q, ts_);
+        }
+        case 1: { // non-positive limit price
+            const Side s = side();
+            const Price px = -uniform(0, 5);
+            const Qty q = qty();
+            return OrderMsg::limit(next_id_++, s, px, q, ts_);
+        }
+        case 2: { // market with non-positive qty
+            const Side s = side();
+            const Qty q = -uniform(0, 5);
+            return OrderMsg::market(next_id_++, s, q, ts_);
+        }
         case 3: // reuse an ID (duplicate if still resting, otherwise a valid reuse)
             if (!live_.empty()) {
                 const OrderId id = live_[static_cast<std::size_t>(
                     uniform(0, static_cast<std::int64_t>(live_.size()) - 1))];
-                return OrderMsg::limit(
-                    id, side(), uniform(p_.mid - p_.half_band, p_.mid + p_.half_band), qty(), ts_);
+                const Side s = side();
+                const Price px = uniform(p_.mid - p_.half_band, p_.mid + p_.half_band);
+                const Qty q = qty();
+                return OrderMsg::limit(id, s, px, q, ts_);
             }
             [[fallthrough]];
         case 4: { // several things wrong at once: pins the validation precedence
             const OrderId id = !live_.empty() && chance(50) ? live_.front() : next_id_++;
-            return chance(50) ? OrderMsg::limit(id, side(), uniform(-2, 2), uniform(-2, 2), ts_)
-                              : OrderMsg::market(id, side(), uniform(-2, 2), ts_);
+            if (chance(50)) {
+                const Side s = side();
+                const Price px = uniform(-2, 2);
+                const Qty q = uniform(-2, 2);
+                return OrderMsg::limit(id, s, px, q, ts_);
+            }
+            const Side s = side();
+            const Qty q = uniform(-2, 2);
+            return OrderMsg::market(id, s, q, ts_);
         }
-        case 5: // oversized qty (just above the cap, or near INT64_MAX)
-            return OrderMsg::limit(next_id_++, side(), p_.mid,
-                                   chance(50) ? kMaxOrderQty + uniform(1, 3)
-                                              : std::numeric_limits<Qty>::max() - uniform(0, 3),
-                                   ts_);
+        case 5: { // oversized qty (just above the cap, or near INT64_MAX)
+            const Side s = side();
+            const Qty q = chance(50) ? kMaxOrderQty + uniform(1, 3)
+                                     : std::numeric_limits<Qty>::max() - uniform(0, 3);
+            return OrderMsg::limit(next_id_++, s, p_.mid, q, ts_);
+        }
         default: // cancel an ID that was never issued
             return OrderMsg::cancel(next_id_ + 1'000'000'000, ts_);
         }

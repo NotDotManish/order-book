@@ -206,7 +206,8 @@ TEST_F(StrategyFills, ReportShowsTheStrategySection) {
     print_report(f.get(), r);
     std::rewind(f.get());
     char buf[4096] = {};
-    (void)std::fread(buf, 1, sizeof buf - 1, f.get());
+    ASSERT_GT(std::fread(buf, 1, sizeof buf - 1, f.get()),
+              0u); // glibc marks fread warn_unused_result
     EXPECT_NE(
         std::string(buf).find("fills               1 (30 shares): 1 ahead of executed orders"),
         std::string::npos)

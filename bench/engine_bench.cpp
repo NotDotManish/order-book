@@ -10,10 +10,12 @@
 //   Replay/*     Nasdaq ITCH sample day, AAPL (needs data/raw/itch/AAPL.itch,
 //                or LOB_ITCH_FILE=path; skipped otherwise)
 //
-// Run (Release build):
-//   ./build/release/bench/engine_bench --benchmark_repetitions=5 \
-//       --benchmark_report_aggregates_only=true \
+// Run (Release build), as one command:
+//   ./build/release/bench/engine_bench --benchmark_repetitions=5
+//       --benchmark_report_aggregates_only=true
 //       --benchmark_out=results/raw/engine_bench.json --benchmark_out_format=json
+// (No trailing backslashes here: inside a // comment they splice the next line
+// into the comment, which GCC reports as -Wcomment.)
 
 #include "itch_day.hpp"
 #include "lob/matching_engine.hpp"
@@ -54,8 +56,10 @@ struct CountingSink final : EventSink {
 };
 
 struct Expect {
-    std::optional<std::uint64_t> trades;
-    std::optional<std::size_t> final_orders;
+    // Default member initializers, so designated initializers may omit fields
+    // without -Wmissing-field-initializers (GCC, Clang 18).
+    std::optional<std::uint64_t> trades{};
+    std::optional<std::size_t> final_orders{};
     bool no_rejects = true;
 };
 
