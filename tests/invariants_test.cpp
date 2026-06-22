@@ -1,10 +1,8 @@
 #include "lob/invariants.hpp"
-
 #include "lob/matching_engine.hpp"
 #include "recording_sink.hpp"
 
 #include <gtest/gtest.h>
-
 #include <optional>
 #include <string>
 
@@ -20,12 +18,15 @@ using M = OrderMsg;
     return ::testing::AssertionFailure() << *err;
 }
 
-::testing::AssertionResult FailsWith(const std::optional<std::string>& err, const std::string& part) {
+::testing::AssertionResult FailsWith(const std::optional<std::string>& err,
+                                     const std::string& part) {
     if (!err) {
-        return ::testing::AssertionFailure() << "expected a violation containing \"" << part << "\"";
+        return ::testing::AssertionFailure()
+               << "expected a violation containing \"" << part << "\"";
     }
     if (err->find(part) == std::string::npos) {
-        return ::testing::AssertionFailure() << "violation \"" << *err << "\" lacks \"" << part << "\"";
+        return ::testing::AssertionFailure()
+               << "violation \"" << *err << "\" lacks \"" << part << "\"";
     }
     return ::testing::AssertionSuccess();
 }
@@ -103,9 +104,9 @@ TEST_F(Checked, EngineSatisfiesInvariantsOnEveryMessageKind) {
     EXPECT_TRUE(Ok(send(M::market(6, Side::Sell, 30))));    // sweep all bids, remainder cancelled
     EXPECT_TRUE(Ok(send(M::limit(7, Side::Buy, 100, 5))));
     EXPECT_TRUE(Ok(send(M::cancel(7))));
-    EXPECT_TRUE(Ok(send(M::cancel(7))));                    // reject
-    EXPECT_TRUE(Ok(send(M::limit(8, Side::Buy, 0, 5))));    // reject
-    EXPECT_TRUE(rec.seq.size() > 10); // events were forwarded downstream
+    EXPECT_TRUE(Ok(send(M::cancel(7))));                 // reject
+    EXPECT_TRUE(Ok(send(M::limit(8, Side::Buy, 0, 5)))); // reject
+    EXPECT_TRUE(rec.seq.size() > 10);                    // events were forwarded downstream
 }
 
 // ---------------------------------------------------------------------------

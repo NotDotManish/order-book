@@ -32,16 +32,15 @@
 #include "lob/replay.hpp"
 #include "lob/types.hpp"
 
-#include <pybind11/operators.h>
-#include <pybind11/pybind11.h>
-#include <pybind11/stl.h>
-
 #include <cerrno>
 #include <cstdio>
 #include <exception>
-#include <memory>
 #include <initializer_list>
+#include <memory>
 #include <optional>
+#include <pybind11/operators.h>
+#include <pybind11/pybind11.h>
+#include <pybind11/stl.h>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -81,8 +80,12 @@ public:
 
     void on_accepted(const OrderMsg& m) override { call(accepted_, m); }
     void on_trade(const Trade& t) override { call(trade_, t); }
-    void on_cancelled(OrderId id, Qty remaining, CancelReason why) override { call(cancelled_, id, remaining, why); }
-    void on_reduced(OrderId id, Qty by, Qty remaining) override { call(reduced_, id, by, remaining); }
+    void on_cancelled(OrderId id, Qty remaining, CancelReason why) override {
+        call(cancelled_, id, remaining, why);
+    }
+    void on_reduced(OrderId id, Qty by, Qty remaining) override {
+        call(reduced_, id, by, remaining);
+    }
     void on_rejected(const OrderMsg& m, RejectReason why) override { call(rejected_, m, why); }
     void on_top_of_book(const TopOfBook& top) override { call(top_, top); }
 
@@ -143,9 +146,9 @@ class BusyGuard {
 public:
     explicit BusyGuard(bool& busy) : busy_(busy) {
         if (busy_) {
-            throw std::runtime_error(
-                "called from inside one of its own event callbacks; the engine is not re-entrant (queue the "
-                "action and perform it after the current call returns)");
+            throw std::runtime_error("called from inside one of its own event callbacks; the "
+                                     "engine is not re-entrant (queue the "
+                                     "action and perform it after the current call returns)");
         }
         busy_ = true;
     }
@@ -164,7 +167,8 @@ public:
     void process(const OrderMsg& m) {
         {
             const BusyGuard guard(busy_);
-            engine_.process(m); // callbacks cannot throw through here: PySink holds their exceptions
+            engine_.process(
+                m); // callbacks cannot throw through here: PySink holds their exceptions
         }
         sink_.rethrow_pending();
     }
@@ -180,7 +184,8 @@ private:
 
 ValidationOptions validation_from(const std::string& check) {
     if (check == "none") {
-        return {.conservation = false, .book_check_every = 0}; // O(1) cross check per message, full check at the end
+        return {.conservation = false,
+                .book_check_every = 0}; // O(1) cross check per message, full check at the end
     }
     if (check == "fast") {
         return {.conservation = false, .book_check_every = 10'000};
@@ -197,8 +202,8 @@ ValidationOptions validation_from(const std::string& check) {
 // Historical replay of one symbol of an ITCH file, steered from Python.
 class ItchReplay {
 public:
-    ItchReplay(const std::string& path, const std::string& symbol, ReplayMode mode, const std::string& check,
-               const py::object& sink)
+    ItchReplay(const std::string& path, const std::string& symbol, ReplayMode mode,
+               const std::string& check, const py::object& sink)
         : sink_(sink), file_(std::fopen(path.c_str(), "rb"), &std::fclose),
           replayer_(mode, sink_, symbol, validation_from(check)) {
         if (!file_) {
@@ -252,7 +257,8 @@ public:
     void submit(const OrderMsg& m) {
         {
             const BusyGuard guard(busy_);
-            replayer_.submit(m); // std::invalid_argument -> ValueError, std::logic_error -> RuntimeError
+            replayer_.submit(
+                m); // std::invalid_argument -> ValueError, std::logic_error -> RuntimeError
         }
         sink_.rethrow_pending();
     }
@@ -263,7 +269,9 @@ public:
     [[nodiscard]] bool truncated() const noexcept { return truncated_; }
     [[nodiscard]] Timestamp now() const noexcept { return now_; }
     [[nodiscard]] std::optional<Timestamp> next_time() const noexcept {
-        return held_ && next_.kind != itch::EventKind::Malformed ? std::optional<Timestamp>(next_.ts) : std::nullopt;
+        return held_ && next_.kind != itch::EventKind::Malformed
+                   ? std::optional<Timestamp>(next_.ts)
+                   : std::nullopt;
     }
     [[nodiscard]] py::object sink() const { return sink_.target(); }
 
@@ -312,7 +320,8 @@ py::dict stats_dict(const ReplayStats& s) {
     py::dict by_kind;
     for (std::size_t k = 0; k < s.by_kind.size(); ++k) {
         if (s.by_kind[k] != 0) {
-            by_kind[py::str(std::string(itch::to_string(static_cast<itch::EventKind>(k))))] = s.by_kind[k];
+            by_kind[py::str(std::string(itch::to_string(static_cast<itch::EventKind>(k))))] =
+                s.by_kind[k];
         }
     }
     d["by_type"] = by_kind;
@@ -341,7 +350,8 @@ std::string report_string(const Replayer& r) {
     return out;
 }
 
-std::string repr_of(const char* type_name, std::initializer_list<std::pair<const char*, std::string>> fields) {
+std::string repr_of(const char* type_name,
+                    std::initializer_list<std::pair<const char*, std::string>> fields) {
     std::ostringstream os;
     os << type_name << '(';
     bool first = true;
@@ -353,15 +363,20 @@ std::string repr_of(const char* type_name, std::initializer_list<std::pair<const
     return os.str();
 }
 
-std::string side_str(Side s) { return s == Side::Buy ? "BUY" : "SELL"; }
+std::string side_str(Side s) {
+    return s == Side::Buy ? "BUY" : "SELL";
+}
 std::string level_str(const BookLevel& l) {
-    return l.empty() ? std::string("None") : "BookLevel(price=" + std::to_string(l.price) + ", qty=" + std::to_string(l.qty) + ")";
+    return l.empty() ? std::string("None")
+                     : "BookLevel(price=" + std::to_string(l.price) +
+                           ", qty=" + std::to_string(l.qty) + ")";
 }
 
 } // namespace
 
 PYBIND11_MODULE(lob, m) {
-    m.doc() = "Price-time priority limit order book and matching engine (C++20) with Python callbacks.";
+    m.doc() =
+        "Price-time priority limit order book and matching engine (C++20) with Python callbacks.";
     m.attr("__version__") = LOB_VERSION;
     m.attr("MAX_ORDER_QTY") = kMaxOrderQty;
 
@@ -381,9 +396,10 @@ PYBIND11_MODULE(lob, m) {
         .value("MARKET_UNFILLED", CancelReason::MarketUnfilled);
 
     py::class_<OrderMsg>(m, "OrderMsg", "One inbound instruction to the engine (immutable).")
-        .def_static("limit", &OrderMsg::limit, py::arg("id"), py::arg("side"), py::arg("price"), py::arg("qty"),
+        .def_static("limit", &OrderMsg::limit, py::arg("id"), py::arg("side"), py::arg("price"),
+                    py::arg("qty"), py::arg("ts") = 0)
+        .def_static("market", &OrderMsg::market, py::arg("id"), py::arg("side"), py::arg("qty"),
                     py::arg("ts") = 0)
-        .def_static("market", &OrderMsg::market, py::arg("id"), py::arg("side"), py::arg("qty"), py::arg("ts") = 0)
         .def_static("cancel", &OrderMsg::cancel, py::arg("id"), py::arg("ts") = 0)
         .def_static("reduce", &OrderMsg::reduce, py::arg("id"), py::arg("by"), py::arg("ts") = 0)
         .def_readonly("id", &OrderMsg::id)
@@ -394,16 +410,16 @@ PYBIND11_MODULE(lob, m) {
         .def_readonly("ts", &OrderMsg::ts)
         .def(py::self == py::self)
         .def("__repr__", [](const OrderMsg& o) {
-            return repr_of("OrderMsg",
-                           {{"type", std::string(to_string(o.type))},
-                            {"id", std::to_string(o.id)},
-                            {"side", side_str(o.side)},
-                            {"price", std::to_string(o.price)},
-                            {"qty", std::to_string(o.qty)},
-                            {"ts", std::to_string(o.ts)}});
+            return repr_of("OrderMsg", {{"type", std::string(to_string(o.type))},
+                                        {"id", std::to_string(o.id)},
+                                        {"side", side_str(o.side)},
+                                        {"price", std::to_string(o.price)},
+                                        {"qty", std::to_string(o.qty)},
+                                        {"ts", std::to_string(o.ts)}});
         });
 
-    py::class_<Trade>(m, "Trade", "One fill between an incoming (aggressor) order and a resting order.")
+    py::class_<Trade>(m, "Trade",
+                      "One fill between an incoming (aggressor) order and a resting order.")
         .def_readonly("aggressor_id", &Trade::aggressor_id)
         .def_readonly("resting_id", &Trade::resting_id)
         .def_readonly("price", &Trade::price)
@@ -412,13 +428,12 @@ PYBIND11_MODULE(lob, m) {
         .def_readonly("aggressor_side", &Trade::aggressor_side)
         .def(py::self == py::self)
         .def("__repr__", [](const Trade& t) {
-            return repr_of("Trade",
-                           {{"aggressor", std::to_string(t.aggressor_id)},
-                            {"resting", std::to_string(t.resting_id)},
-                            {"price", std::to_string(t.price)},
-                            {"qty", std::to_string(t.qty)},
-                            {"aggressor_side", side_str(t.aggressor_side)},
-                            {"ts", std::to_string(t.ts)}});
+            return repr_of("Trade", {{"aggressor", std::to_string(t.aggressor_id)},
+                                     {"resting", std::to_string(t.resting_id)},
+                                     {"price", std::to_string(t.price)},
+                                     {"qty", std::to_string(t.qty)},
+                                     {"aggressor_side", side_str(t.aggressor_side)},
+                                     {"ts", std::to_string(t.ts)}});
         });
 
     py::class_<BookLevel>(m, "BookLevel", "Price and total resting quantity of one level.")
@@ -428,9 +443,19 @@ PYBIND11_MODULE(lob, m) {
         .def("__repr__", &level_str);
 
     py::class_<TopOfBook>(m, "TopOfBook", "Best bid and ask; a side is None when empty.")
-        .def_property_readonly("bid", [](const TopOfBook& t) { return t.bid.empty() ? std::nullopt : std::optional<BookLevel>(t.bid); })
-        .def_property_readonly("ask", [](const TopOfBook& t) { return t.ask.empty() ? std::nullopt : std::optional<BookLevel>(t.ask); })
-        .def("__repr__", [](const TopOfBook& t) { return "TopOfBook(bid=" + level_str(t.bid) + ", ask=" + level_str(t.ask) + ")"; });
+        .def_property_readonly("bid",
+                               [](const TopOfBook& t) {
+                                   return t.bid.empty() ? std::nullopt
+                                                        : std::optional<BookLevel>(t.bid);
+                               })
+        .def_property_readonly("ask",
+                               [](const TopOfBook& t) {
+                                   return t.ask.empty() ? std::nullopt
+                                                        : std::optional<BookLevel>(t.ask);
+                               })
+        .def("__repr__", [](const TopOfBook& t) {
+            return "TopOfBook(bid=" + level_str(t.bid) + ", ask=" + level_str(t.ask) + ")";
+        });
 
     py::class_<RestingInfo>(m, "RestingOrder", "A resting order as seen in the book.")
         .def_readonly("id", &RestingInfo::id)
@@ -439,17 +464,17 @@ PYBIND11_MODULE(lob, m) {
         .def_readonly("qty", &RestingInfo::qty)
         .def_readonly("ts", &RestingInfo::ts)
         .def("__repr__", [](const RestingInfo& r) {
-            return repr_of("RestingOrder",
-                           {{"id", std::to_string(r.id)},
-                            {"side", side_str(r.side)},
-                            {"price", std::to_string(r.price)},
-                            {"qty", std::to_string(r.qty)},
-                            {"ts", std::to_string(r.ts)}});
+            return repr_of("RestingOrder", {{"id", std::to_string(r.id)},
+                                            {"side", side_str(r.side)},
+                                            {"price", std::to_string(r.price)},
+                                            {"qty", std::to_string(r.qty)},
+                                            {"ts", std::to_string(r.ts)}});
         });
 
-    py::class_<Engine>(m, "Engine",
-                       "Price-time priority matching engine. Events go to `sink` (any object with on_trade, "
-                       "on_accepted, on_cancelled, on_reduced, on_rejected and/or on_top_of_book methods).")
+    py::class_<Engine>(
+        m, "Engine",
+        "Price-time priority matching engine. Events go to `sink` (any object with on_trade, "
+        "on_accepted, on_cancelled, on_reduced, on_rejected and/or on_top_of_book methods).")
         .def(py::init<const py::object&>(), py::arg("sink") = py::none())
         .def_property_readonly("sink", &Engine::sink)
         .def("process", &Engine::process, py::arg("msg"), "Send one OrderMsg.")
@@ -462,27 +487,42 @@ PYBIND11_MODULE(lob, m) {
             "Limit order: match while it crosses, rest any remainder.")
         .def(
             "market",
-            [](Engine& e, OrderId id, Side side, Qty qty, Timestamp ts) { e.process(OrderMsg::market(id, side, qty, ts)); },
+            [](Engine& e, OrderId id, Side side, Qty qty, Timestamp ts) {
+                e.process(OrderMsg::market(id, side, qty, ts));
+            },
             py::arg("id"), py::arg("side"), py::arg("qty"), py::arg("ts") = 0,
             "Market order: sweep the opposite side; any remainder is cancelled.")
         .def(
-            "cancel", [](Engine& e, OrderId id, Timestamp ts) { e.process(OrderMsg::cancel(id, ts)); }, py::arg("id"),
-            py::arg("ts") = 0, "Cancel a resting order.")
+            "cancel",
+            [](Engine& e, OrderId id, Timestamp ts) { e.process(OrderMsg::cancel(id, ts)); },
+            py::arg("id"), py::arg("ts") = 0, "Cancel a resting order.")
         .def(
             "reduce",
-            [](Engine& e, OrderId id, Qty by, Timestamp ts) { e.process(OrderMsg::reduce(id, by, ts)); },
+            [](Engine& e, OrderId id, Qty by, Timestamp ts) {
+                e.process(OrderMsg::reduce(id, by, ts));
+            },
             py::arg("id"), py::arg("by"), py::arg("ts") = 0,
             "Shrink a resting order by `by`, keeping its queue position.")
-        .def("best_bid", [](const Engine& e) { return best_of(e.book(), Side::Buy); }, "Best bid level, or None.")
-        .def("best_ask", [](const Engine& e) { return best_of(e.book(), Side::Sell); }, "Best ask level, or None.")
+        .def(
+            "best_bid", [](const Engine& e) { return best_of(e.book(), Side::Buy); },
+            "Best bid level, or None.")
+        .def(
+            "best_ask", [](const Engine& e) { return best_of(e.book(), Side::Sell); },
+            "Best ask level, or None.")
         .def("top", [](const Engine& e) { return e.book().top(); })
         .def(
-            "depth", [](const Engine& e, Side side, std::size_t n) { return e.book().depth(side, n); },
+            "depth",
+            [](const Engine& e, Side side, std::size_t n) { return e.book().depth(side, n); },
             py::arg("side"), py::arg("n") = 5, "Up to n best levels on one side, best first.")
-        .def("order", [](const Engine& e, OrderId id) { return order_of(e.book(), id); }, py::arg("id"),
-             "The resting order with this ID, or None.")
-        .def("level_count", [](const Engine& e, Side side) { return e.book().level_count(side); }, py::arg("side"))
-        .def("__len__", [](const Engine& e) { return e.book().order_count(); }, "Number of resting orders.")
+        .def(
+            "order", [](const Engine& e, OrderId id) { return order_of(e.book(), id); },
+            py::arg("id"), "The resting order with this ID, or None.")
+        .def(
+            "level_count", [](const Engine& e, Side side) { return e.book().level_count(side); },
+            py::arg("side"))
+        .def(
+            "__len__", [](const Engine& e) { return e.book().order_count(); },
+            "Number of resting orders.")
         .def("__contains__", [](const Engine& e, OrderId id) { return e.book().contains(id); });
 
     // --- historical replay -------------------------------------------------
@@ -492,37 +532,52 @@ PYBIND11_MODULE(lob, m) {
         .value("RECONSTRUCTION", ReplayMode::Reconstruction)
         .value("MATCHING", ReplayMode::Matching);
 
-    py::class_<ItchReplay>(m, "ItchReplay",
-                           "Replay one symbol of a Nasdaq ITCH 5.0 file through the engine. The message loop runs in "
-                           "C++; run_until(ts) returns control to Python between messages. In MATCHING mode, feed "
-                           "executions become market orders (ids with AGGRESSOR_ID_BIT set) so the engine's price-time "
-                           "matching produces the trades.")
-        .def(py::init<const std::string&, const std::string&, ReplayMode, const std::string&, const py::object&>(),
-             py::arg("path"), py::arg("symbol") = "", py::arg("mode") = ReplayMode::Matching, py::arg("check") = "fast",
-             py::arg("sink") = py::none())
+    py::class_<ItchReplay>(
+        m, "ItchReplay",
+        "Replay one symbol of a Nasdaq ITCH 5.0 file through the engine. The message loop runs in "
+        "C++; run_until(ts) returns control to Python between messages. In MATCHING mode, feed "
+        "executions become market orders (ids with AGGRESSOR_ID_BIT set) so the engine's "
+        "price-time "
+        "matching produces the trades.")
+        .def(py::init<const std::string&, const std::string&, ReplayMode, const std::string&,
+                      const py::object&>(),
+             py::arg("path"), py::arg("symbol") = "", py::arg("mode") = ReplayMode::Matching,
+             py::arg("check") = "fast", py::arg("sink") = py::none())
         .def("run_until", &ItchReplay::run_until, py::arg("ts"),
-             "Apply every message with timestamp <= ts (nanoseconds since midnight). Returns the number applied.")
-        .def("run", [](ItchReplay& r) { return r.run_until(std::nullopt); }, "Replay to the end of the file.")
+             "Apply every message with timestamp <= ts (nanoseconds since midnight). Returns the "
+             "number applied.")
+        .def(
+            "run", [](ItchReplay& r) { return r.run_until(std::nullopt); },
+            "Replay to the end of the file.")
         .def("submit", &ItchReplay::submit, py::arg("msg"),
-             "Send a strategy order (MATCHING mode; id in [STRATEGY_ID_BASE, AGGRESSOR_ID_BIT); limit orders must "
-             "not cross the book; no market orders). It rests alongside the feed and fills under price-time "
+             "Send a strategy order (MATCHING mode; id in [STRATEGY_ID_BASE, AGGRESSOR_ID_BIT); "
+             "limit orders must "
+             "not cross the book; no market orders). It rests alongside the feed and fills under "
+             "price-time "
              "priority, assuming no impact on later historical flow.")
         .def_property_readonly("done", &ItchReplay::done)
-        .def_property_readonly("truncated", &ItchReplay::truncated, "The file ended in the middle of a message.")
-        .def_property_readonly("now", &ItchReplay::now, "Timestamp of the last applied message (ns since midnight).")
-        .def_property_readonly("next_time", &ItchReplay::next_time, "Timestamp of the next message, if already read.")
+        .def_property_readonly("truncated", &ItchReplay::truncated,
+                               "The file ended in the middle of a message.")
+        .def_property_readonly("now", &ItchReplay::now,
+                               "Timestamp of the last applied message (ns since midnight).")
+        .def_property_readonly("next_time", &ItchReplay::next_time,
+                               "Timestamp of the next message, if already read.")
         .def_property_readonly("symbol", [](const ItchReplay& r) { return r.replayer().symbol(); })
         .def_property_readonly("mode", [](const ItchReplay& r) { return r.replayer().mode(); })
         .def_property_readonly("sink", &ItchReplay::sink)
         .def("stats", [](const ItchReplay& r) { return stats_dict(r.replayer().stats()); })
-        .def("report", [](const ItchReplay& r) { return report_string(r.replayer()); },
-             "The validation report replay_cli prints.")
+        .def(
+            "report", [](const ItchReplay& r) { return report_string(r.replayer()); },
+            "The validation report replay_cli prints.")
         .def("best_bid", [](const ItchReplay& r) { return best_of(r.book(), Side::Buy); })
         .def("best_ask", [](const ItchReplay& r) { return best_of(r.book(), Side::Sell); })
         .def("top", [](const ItchReplay& r) { return r.book().top(); })
         .def(
-            "depth", [](const ItchReplay& r, Side side, std::size_t n) { return r.book().depth(side, n); },
+            "depth",
+            [](const ItchReplay& r, Side side, std::size_t n) { return r.book().depth(side, n); },
             py::arg("side"), py::arg("n") = 5)
-        .def("order", [](const ItchReplay& r, OrderId id) { return order_of(r.book(), id); }, py::arg("id"))
+        .def(
+            "order", [](const ItchReplay& r, OrderId id) { return order_of(r.book(), id); },
+            py::arg("id"))
         .def("__len__", [](const ItchReplay& r) { return r.book().order_count(); });
 }

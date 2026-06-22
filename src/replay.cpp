@@ -15,16 +15,26 @@ std::string_view to_string(ReplayMode m) noexcept {
 
 std::string_view to_string(IssueKind k) noexcept {
     switch (k) {
-    case IssueKind::Reject: return "engine reject (reference does not resolve)";
-    case IssueKind::Unresolved: return "replace of unknown order";
-    case IssueKind::ReconstructionTrade: return "engine trade in reconstruction mode";
-    case IssueKind::NotResting: return "executed order not resting";
-    case IssueKind::NotBestPrice: return "executed order not at best price";
-    case IssueKind::NotFirstInQueue: return "executed order not first in queue";
-    case IssueKind::TradeMismatch: return "engine traded the wrong order";
-    case IssueKind::Crossed: return "book crossed or locked";
-    case IssueKind::BookInvariant: return "book invariant violated";
-    case IssueKind::Conservation: return "conservation violated";
+    case IssueKind::Reject:
+        return "engine reject (reference does not resolve)";
+    case IssueKind::Unresolved:
+        return "replace of unknown order";
+    case IssueKind::ReconstructionTrade:
+        return "engine trade in reconstruction mode";
+    case IssueKind::NotResting:
+        return "executed order not resting";
+    case IssueKind::NotBestPrice:
+        return "executed order not at best price";
+    case IssueKind::NotFirstInQueue:
+        return "executed order not first in queue";
+    case IssueKind::TradeMismatch:
+        return "engine traded the wrong order";
+    case IssueKind::Crossed:
+        return "book crossed or locked";
+    case IssueKind::BookInvariant:
+        return "book invariant violated";
+    case IssueKind::Conservation:
+        return "conservation violated";
     }
     return "?";
 }
@@ -59,10 +69,12 @@ void Replayer::Tap::on_rejected(const OrderMsg& m, RejectReason r) {
 Replayer::Replayer(ReplayMode mode, EventSink& downstream, std::string symbol,
                    ValidationOptions validation)
     : mode_(mode), symbol_(std::move(symbol)), validation_(validation), tap_(downstream),
-      checker_(&tap_),
-      engine_(validation.conservation ? static_cast<EventSink&>(checker_) : tap_) {}
+      checker_(&tap_), engine_(validation.conservation ? static_cast<EventSink&>(checker_) : tap_) {
+}
 
-void Replayer::on_message(std::span<const std::uint8_t> msg) { apply(itch::decode(msg)); }
+void Replayer::on_message(std::span<const std::uint8_t> msg) {
+    apply(itch::decode(msg));
+}
 
 void Replayer::issue(IssueKind kind, const Event& e, OrderId ref, std::string what) {
     ++stats_.issue_counts[static_cast<std::size_t>(kind)];
@@ -90,7 +102,8 @@ void Replayer::send(const Event& e, const OrderMsg& m) {
     }
     for (const auto& [msg, reason] : tap_.rejected) {
         if (is_strategy_id(msg.id)) {
-            ++stats_.strategy_rejects; // e.g. cancelling a quote that just filled: the strategy's concern
+            ++stats_.strategy_rejects; // e.g. cancelling a quote that just filled: the strategy's
+                                       // concern
             continue;
         }
         ++stats_.engine_rejects;
@@ -120,11 +133,14 @@ void Replayer::send_feed_limit(const Event& e, const OrderMsg& m) {
         // strategy orders only; stop at the first feed order (if the feed itself
         // crossed, the engine trades it and validation reports it as before).
         const OrderBook::Levels& opp = engine_.book().levels(opposite(m.side));
-        const auto crosses = [&](Price p) { return m.side == Side::Buy ? p <= m.price : p >= m.price; };
+        const auto crosses = [&](Price p) {
+            return m.side == Side::Buy ? p <= m.price : p >= m.price;
+        };
         Qty strategy_qty = 0;
         std::vector<OrderId> crossed;
         bool feed_order_reached = false;
-        for (auto lvl = opp.begin(); lvl != opp.end() && crosses(lvl->first) && !feed_order_reached; ++lvl) {
+        for (auto lvl = opp.begin(); lvl != opp.end() && crosses(lvl->first) && !feed_order_reached;
+             ++lvl) {
             for (const RestingOrder& o : lvl->second) {
                 if (!is_strategy_id(o.id)) {
                     feed_order_reached = true;
@@ -139,7 +155,8 @@ void Replayer::send_feed_limit(const Event& e, const OrderMsg& m) {
             // through: fill them with a synthetic aggressor of at most their
             // total size (so it trades only with them and never rests).
             const std::uint64_t fills_before = stats_.strategy_fills;
-            send(e, OrderMsg::limit(kAggressorIdBit | m.id, m.side, m.price, std::min(strategy_qty, m.qty), m.ts));
+            send(e, OrderMsg::limit(kAggressorIdBit | m.id, m.side, m.price,
+                                    std::min(strategy_qty, m.qty), m.ts));
             stats_.strategy_fills_on_crossing_adds += stats_.strategy_fills - fills_before;
             // Whatever is left of those quotes is priced through the market: cancel it.
             for (const OrderId id : crossed) {
@@ -155,18 +172,22 @@ void Replayer::send_feed_limit(const Event& e, const OrderMsg& m) {
 
 void Replayer::submit(const OrderMsg& m) {
     if (mode_ != ReplayMode::Matching) {
-        throw std::logic_error("strategy orders need matching mode (feed executions must be matched by the engine)");
+        throw std::logic_error(
+            "strategy orders need matching mode (feed executions must be matched by the engine)");
     }
     if (!is_strategy_id(m.id)) {
         throw std::invalid_argument("strategy order IDs must be in [2^62, 2^63)");
     }
     if (m.type == MsgType::Market) {
-        throw std::invalid_argument("strategy market orders are not supported: they would take the feed's liquidity");
+        throw std::invalid_argument(
+            "strategy market orders are not supported: they would take the feed's liquidity");
     }
     if (m.type == MsgType::Limit) {
-        const BookLevel opp = m.side == Side::Buy ? engine_.book().best_ask() : engine_.book().best_bid();
+        const BookLevel opp =
+            m.side == Side::Buy ? engine_.book().best_ask() : engine_.book().best_bid();
         if (!opp.empty() && (m.side == Side::Buy ? m.price >= opp.price : m.price <= opp.price)) {
-            throw std::invalid_argument("strategy limit order would cross the book (orders must be post-only)");
+            throw std::invalid_argument(
+                "strategy limit order would cross the book (orders must be post-only)");
         }
     }
     strategy_active_ = true;
@@ -184,7 +205,8 @@ void Replayer::check_after(const Event& e) {
     const BookLevel ask = engine_.book().best_ask();
     if (!bid.empty() && !ask.empty() && bid.price >= ask.price) {
         issue(IssueKind::Crossed, e, e.ref,
-              "best bid " + std::to_string(bid.price) + " >= best ask " + std::to_string(ask.price));
+              "best bid " + std::to_string(bid.price) + " >= best ask " +
+                  std::to_string(ask.price));
     }
     if (validation_.book_check_every != 0 &&
         stats_.symbol_messages % validation_.book_check_every == 0) {
@@ -291,7 +313,8 @@ void Replayer::match_execution(const Event& e) {
     send(e, OrderMsg::market(aggressor, opposite(resting_side), e.shares, e.ts));
 
     Qty strategy_qty = 0, executed_qty = 0;
-    bool only_expected = true; // every trade was against a strategy order or the executed order at its price
+    bool only_expected =
+        true; // every trade was against a strategy order or the executed order at its price
     for (const Trade& t : tap_.captured) {
         only_expected = only_expected && t.aggressor_id == aggressor;
         if (is_strategy_id(t.resting_id)) {
@@ -307,7 +330,8 @@ void Replayer::match_execution(const Event& e) {
         ++stats_.matched;
     } else {
         ++stats_.trade_mismatches;
-        issue(IssueKind::TradeMismatch, e, e.ref, "engine traded something other than the executed order");
+        issue(IssueKind::TradeMismatch, e, e.ref,
+              "engine traded something other than the executed order");
     }
     if (strategy_qty > 0) {
         // No market impact: the feed order still executes everything the feed says.
@@ -328,47 +352,59 @@ std::string hms(Timestamp ns) {
     return buf;
 }
 
-double pct(std::uint64_t a, std::uint64_t b) { return b == 0 ? 0.0 : 100.0 * static_cast<double>(a) / static_cast<double>(b); }
+double pct(std::uint64_t a, std::uint64_t b) {
+    return b == 0 ? 0.0 : 100.0 * static_cast<double>(a) / static_cast<double>(b);
+}
 
 } // namespace
 
 void print_report(std::FILE* out, const Replayer& r) {
     const ReplayStats& s = r.stats();
     using ull = unsigned long long;
-    std::fprintf(out, "Replay: %s, mode %s\n", r.symbol().empty() ? "(symbol not found)" : r.symbol().c_str(),
+    std::fprintf(out, "Replay: %s, mode %s\n",
+                 r.symbol().empty() ? "(symbol not found)" : r.symbol().c_str(),
                  std::string(to_string(r.mode())).c_str());
     std::fprintf(out, "  messages            %llu total, %llu for the symbol, %llu malformed\n",
                  ull(s.messages), ull(s.symbol_messages), ull(s.malformed));
     std::fprintf(out, "  by type            ");
     for (std::size_t k = 0; k < s.by_kind.size(); ++k) {
         if (s.by_kind[k] != 0) {
-            std::fprintf(out, " %s=%llu", std::string(itch::to_string(static_cast<EventKind>(k))).c_str(),
+            std::fprintf(out, " %s=%llu",
+                         std::string(itch::to_string(static_cast<EventKind>(k))).c_str(),
                          ull(s.by_kind[k]));
         }
     }
-    std::fprintf(out, "\n  engine              %llu messages, %llu trades (%lld shares), %llu rejects\n",
-                 ull(s.engine_messages), ull(s.engine_trades), static_cast<long long>(s.engine_trade_shares),
-                 ull(s.engine_rejects));
+    std::fprintf(out,
+                 "\n  engine              %llu messages, %llu trades (%lld shares), %llu rejects\n",
+                 ull(s.engine_messages), ull(s.engine_trades),
+                 static_cast<long long>(s.engine_trade_shares), ull(s.engine_rejects));
     std::fprintf(out, "  final book          orders %zu, bid levels %zu, ask levels %zu\n",
-                 r.book().order_count(), r.book().level_count(Side::Buy), r.book().level_count(Side::Sell));
+                 r.book().order_count(), r.book().level_count(Side::Buy),
+                 r.book().level_count(Side::Sell));
 
     if (r.mode() == ReplayMode::Matching) {
         std::fprintf(out, "Matching (feed executions vs engine trades)\n");
         std::fprintf(out, "  feed executions     %llu (%lld shares)\n", ull(s.feed_executions),
                      static_cast<long long>(s.feed_execution_shares));
-        std::fprintf(out, "  matched exactly     %llu (%.3f%%)\n", ull(s.matched), pct(s.matched, s.feed_executions));
+        std::fprintf(out, "  matched exactly     %llu (%.3f%%)\n", ull(s.matched),
+                     pct(s.matched, s.feed_executions));
         std::fprintf(out, "  trade mismatches    %llu\n", ull(s.trade_mismatches));
-        std::fprintf(out, "  priority exceptions %llu not resting, %llu not at best price, %llu not first in queue\n",
+        std::fprintf(out,
+                     "  priority exceptions %llu not resting, %llu not at best price, %llu not "
+                     "first in queue\n",
                      ull(s.exc_not_resting), ull(s.exc_not_best), ull(s.exc_not_front));
-        std::fprintf(out, "  C price differs     %llu (expected: executed at a price other than display)\n",
-                     ull(s.exec_price_differs));
+        std::fprintf(
+            out, "  C price differs     %llu (expected: executed at a price other than display)\n",
+            ull(s.exec_price_differs));
     }
 
     if (s.strategy_messages != 0) {
         std::fprintf(out, "Strategy (orders resting alongside the feed)\n");
-        std::fprintf(out, "  messages            %llu sent, %llu rejected\n", ull(s.strategy_messages),
-                     ull(s.strategy_rejects));
-        std::fprintf(out, "  fills               %llu (%lld shares): %llu ahead of executed orders, %llu by crossing feed orders\n",
+        std::fprintf(out, "  messages            %llu sent, %llu rejected\n",
+                     ull(s.strategy_messages), ull(s.strategy_rejects));
+        std::fprintf(out,
+                     "  fills               %llu (%lld shares): %llu ahead of executed orders, "
+                     "%llu by crossing feed orders\n",
                      ull(s.strategy_fills), static_cast<long long>(s.strategy_fill_shares),
                      ull(s.strategy_fills_on_executions), ull(s.strategy_fills_on_crossing_adds));
         std::fprintf(out, "  quotes crossed out  %llu\n", ull(s.strategy_orders_crossed_out));
@@ -381,14 +417,16 @@ void print_report(std::FILE* out, const Replayer& r) {
     for (std::size_t k = 0; k < kIssueKinds; ++k) {
         if (s.issue_counts[k] != 0) {
             const auto kind = static_cast<IssueKind>(k);
-            std::fprintf(out, "    %-44s %llu%s\n", std::string(to_string(kind)).c_str(), ull(s.issue_counts[k]),
+            std::fprintf(out, "    %-44s %llu%s\n", std::string(to_string(kind)).c_str(),
+                         ull(s.issue_counts[k]),
                          is_violation(kind) ? "" : "  (exchange behaviour, not an error)");
         }
     }
     if (!s.issues.empty()) {
         std::fprintf(out, "First %zu issues\n", s.issues.size());
         for (const ReplayIssue& i : s.issues) {
-            std::fprintf(out, "  %s %c ref %llu: %s\n", hms(i.ts).c_str(), i.type, ull(i.ref), i.what.c_str());
+            std::fprintf(out, "  %s %c ref %llu: %s\n", hms(i.ts).c_str(), i.type, ull(i.ref),
+                         i.what.c_str());
         }
     }
 }

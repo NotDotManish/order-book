@@ -32,7 +32,8 @@ BookOps OrderMapper::map(const Event& e) {
     if (e.kind == EventKind::Malformed) {
         return ops;
     }
-    if (e.kind == EventKind::StockDirectory && !locate_ && (symbol_.empty() || e.symbol() == symbol_)) {
+    if (e.kind == EventKind::StockDirectory && !locate_ &&
+        (symbol_.empty() || e.symbol() == symbol_)) {
         locate_ = e.locate;
         symbol_ = std::string(e.symbol());
     }
@@ -46,7 +47,8 @@ BookOps OrderMapper::map(const Event& e) {
     case EventKind::AddOrder:
         push(OrderMsg::limit(e.ref, e.side, e.price, e.shares, e.ts));
         if (engine_accepts_limit(e)) {
-            live_.try_emplace(e.ref, Live{e.side, e.shares}); // duplicate ref: engine rejects, keep the original
+            live_.try_emplace(
+                e.ref, Live{e.side, e.shares}); // duplicate ref: engine rejects, keep the original
         }
         break;
     case EventKind::OrderExecuted:

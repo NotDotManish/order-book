@@ -4,10 +4,9 @@
 #include "lob/order_mapper.hpp"
 #include "lob/replay.hpp"
 
-#include <gtest/gtest.h>
-
 #include <cstdio>
 #include <cstring>
+#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <vector>
@@ -104,16 +103,16 @@ protected:
 
 TEST_F(MapperEdgeCases, MatchesReplayEvenOnInconsistentFeed) {
     add(EventKind::AddOrder, 1, 100, 50, Side::Sell);
-    add(EventKind::AddOrder, 1, 70, 49, Side::Buy);          // duplicate ref: engine rejects
-    add(EventKind::OrderReplace, 1, 80, 51, {}, 2);           // must use side Sell (the original)
-    add(EventKind::OrderExecuted, 2, 200);                    // over-execution: rejected, 2 keeps 80
-    add(EventKind::OrderReplace, 2, 10, 52, {}, 3);           // so 2 is still replaceable
-    add(EventKind::AddOrder, 4, 0, 50, Side::Buy);            // zero shares: rejected, not indexed
-    add(EventKind::OrderReplace, 4, 5, 50, {}, 5);            // unresolved
-    add(EventKind::OrderCancel, 3, 10);                       // fully removed
-    add(EventKind::OrderReplace, 3, 5, 50, {}, 6);            // unresolved: 3 is gone
-    add(EventKind::AddOrder, 7, 30, 0, Side::Buy);            // price 0: rejected, not indexed
-    add(EventKind::OrderReplace, 7, 30, 10, {}, 8);           // unresolved
+    add(EventKind::AddOrder, 1, 70, 49, Side::Buy); // duplicate ref: engine rejects
+    add(EventKind::OrderReplace, 1, 80, 51, {}, 2); // must use side Sell (the original)
+    add(EventKind::OrderExecuted, 2, 200);          // over-execution: rejected, 2 keeps 80
+    add(EventKind::OrderReplace, 2, 10, 52, {}, 3); // so 2 is still replaceable
+    add(EventKind::AddOrder, 4, 0, 50, Side::Buy);  // zero shares: rejected, not indexed
+    add(EventKind::OrderReplace, 4, 5, 50, {}, 5);  // unresolved
+    add(EventKind::OrderCancel, 3, 10);             // fully removed
+    add(EventKind::OrderReplace, 3, 5, 50, {}, 6);  // unresolved: 3 is gone
+    add(EventKind::AddOrder, 7, 30, 0, Side::Buy);  // price 0: rejected, not indexed
+    add(EventKind::OrderReplace, 7, 30, 10, {}, 8); // unresolved
 
     OrderMapper mapper("XYZ");
     const auto mapped = map_all(mapper, events);

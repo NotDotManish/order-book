@@ -44,15 +44,15 @@ struct Event {
     EventKind kind = EventKind::Other;
     char type = 0;
     std::uint16_t locate = 0;
-    Timestamp ts = 0;           // nanoseconds since midnight
-    OrderId ref = 0;            // order reference (U: the original)
-    OrderId new_ref = 0;        // U only
-    Side side = Side::Buy;      // A, F, P
-    Qty shares = 0;             // A F E C X U P Q
-    Price price = 0;            // A F U P: display/match price; C: execution price; Q: cross price
-    std::uint64_t match = 0;    // E C P Q B
-    bool printable = true;      // C: false = non-printable execution
-    char code = 0;              // S event code, H trading state, Q cross type
+    Timestamp ts = 0;            // nanoseconds since midnight
+    OrderId ref = 0;             // order reference (U: the original)
+    OrderId new_ref = 0;         // U only
+    Side side = Side::Buy;       // A, F, P
+    Qty shares = 0;              // A F E C X U P Q
+    Price price = 0;             // A F U P: display/match price; C: execution price; Q: cross price
+    std::uint64_t match = 0;     // E C P Q B
+    bool printable = true;       // C: false = non-printable execution
+    char code = 0;               // S event code, H trading state, Q cross type
     std::array<char, 8> stock{}; // A F P Q R H: space-padded symbol
 
     [[nodiscard]] std::string_view symbol() const noexcept;

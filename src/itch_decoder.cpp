@@ -25,27 +25,45 @@ bool side_at(std::span<const std::uint8_t> m, std::size_t off, Side& out) noexce
     return false;
 }
 
-Price price4(const std::uint8_t* p) noexcept { return static_cast<Price>(be32(p)); }
-Qty qty32(const std::uint8_t* p) noexcept { return static_cast<Qty>(be32(p)); }
+Price price4(const std::uint8_t* p) noexcept {
+    return static_cast<Price>(be32(p));
+}
+Qty qty32(const std::uint8_t* p) noexcept {
+    return static_cast<Qty>(be32(p));
+}
 
 } // namespace
 
 std::string_view to_string(EventKind k) noexcept {
     switch (k) {
-    case EventKind::AddOrder: return "ADD";
-    case EventKind::OrderExecuted: return "EXECUTED";
-    case EventKind::OrderExecutedWithPrice: return "EXECUTED_WITH_PRICE";
-    case EventKind::OrderCancel: return "CANCEL";
-    case EventKind::OrderDelete: return "DELETE";
-    case EventKind::OrderReplace: return "REPLACE";
-    case EventKind::Trade: return "TRADE";
-    case EventKind::CrossTrade: return "CROSS_TRADE";
-    case EventKind::BrokenTrade: return "BROKEN_TRADE";
-    case EventKind::SystemEvent: return "SYSTEM_EVENT";
-    case EventKind::StockDirectory: return "STOCK_DIRECTORY";
-    case EventKind::TradingAction: return "TRADING_ACTION";
-    case EventKind::Other: return "OTHER";
-    case EventKind::Malformed: return "MALFORMED";
+    case EventKind::AddOrder:
+        return "ADD";
+    case EventKind::OrderExecuted:
+        return "EXECUTED";
+    case EventKind::OrderExecutedWithPrice:
+        return "EXECUTED_WITH_PRICE";
+    case EventKind::OrderCancel:
+        return "CANCEL";
+    case EventKind::OrderDelete:
+        return "DELETE";
+    case EventKind::OrderReplace:
+        return "REPLACE";
+    case EventKind::Trade:
+        return "TRADE";
+    case EventKind::CrossTrade:
+        return "CROSS_TRADE";
+    case EventKind::BrokenTrade:
+        return "BROKEN_TRADE";
+    case EventKind::SystemEvent:
+        return "SYSTEM_EVENT";
+    case EventKind::StockDirectory:
+        return "STOCK_DIRECTORY";
+    case EventKind::TradingAction:
+        return "TRADING_ACTION";
+    case EventKind::Other:
+        return "OTHER";
+    case EventKind::Malformed:
+        return "MALFORMED";
     }
     return "?";
 }

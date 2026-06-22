@@ -5,10 +5,9 @@
 #include "lob/node_pool.hpp"
 #include "lob/order_book.hpp"
 
-#include <gtest/gtest.h>
-
 #include <cstdint>
 #include <cstring>
+#include <gtest/gtest.h>
 #include <list>
 #include <map>
 #include <set>
@@ -27,7 +26,8 @@ TEST(NodeArena, BlocksAreDistinctAlignedAndSpanChunks) {
     for (int i = 0; i < kN; ++i) {
         void* p = a.allocate(40);
         ASSERT_EQ(reinterpret_cast<std::uintptr_t>(p) % NodeArena::kGranule, 0u);
-        ASSERT_TRUE(seen.insert(reinterpret_cast<std::uintptr_t>(p)).second) << "block handed out twice";
+        ASSERT_TRUE(seen.insert(reinterpret_cast<std::uintptr_t>(p)).second)
+            << "block handed out twice";
         std::memset(p, 0xAB, 40); // writable (and not poisoned under ASan)
         blocks.push_back(p);
     }
@@ -52,7 +52,7 @@ TEST(NodeArena, SizeClassesAreSeparate) {
     void* small = a.allocate(16);
     a.deallocate(small, 16);
     void* big = a.allocate(64);
-    EXPECT_NE(big, small); // a 64-byte request never gets a 16-byte block
+    EXPECT_NE(big, small);           // a 64-byte request never gets a 16-byte block
     EXPECT_EQ(a.allocate(9), small); // 9 rounds up to the 16-byte class
 }
 
@@ -104,8 +104,9 @@ TEST(PoolAllocator, ArraysAndArenalessAllocatorsUseOperatorNew) {
 TEST(PoolAllocator, WorksInsideStandardContainers) {
     NodeArena arena;
     std::list<int, PoolAllocator<int>> l{PoolAllocator<int>(&arena)};
-    std::unordered_map<int, int, std::hash<int>, std::equal_to<int>, PoolAllocator<std::pair<const int, int>>> m{
-        PoolAllocator<std::pair<const int, int>>(&arena)};
+    std::unordered_map<int, int, std::hash<int>, std::equal_to<int>,
+                       PoolAllocator<std::pair<const int, int>>>
+        m{PoolAllocator<std::pair<const int, int>>(&arena)};
     std::map<int, int, std::less<int>, PoolAllocator<std::pair<const int, int>>> t{
         std::less<int>{}, PoolAllocator<std::pair<const int, int>>(&arena)};
     for (int round = 0; round < 3; ++round) {
@@ -138,7 +139,8 @@ TEST(OrderBookPool, ReusesNodesInSteadyStateAndSurvivesMove) {
     OrderBook book;
     const auto cycle = [](OrderBook& b) {
         for (OrderId id = 1; id <= 20'000; ++id) {
-            b.add(id, id % 2 ? Side::Buy : Side::Sell, id % 2 ? 1000 - Price(id % 300) : 2000 + Price(id % 300), 5);
+            b.add(id, id % 2 ? Side::Buy : Side::Sell,
+                  id % 2 ? 1000 - Price(id % 300) : 2000 + Price(id % 300), 5);
         }
         for (OrderId id = 1; id <= 20'000; ++id) {
             ASSERT_TRUE(b.cancel(id).has_value());

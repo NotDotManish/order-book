@@ -1,7 +1,6 @@
 #include "lob/price_level.hpp"
 
 #include <gtest/gtest.h>
-
 #include <utility>
 #include <vector>
 

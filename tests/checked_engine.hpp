@@ -11,9 +11,8 @@
 #include "recording_sink.hpp"
 #include "reference_engine.hpp"
 
-#include <gtest/gtest.h>
-
 #include <cstddef>
+#include <gtest/gtest.h>
 #include <initializer_list>
 #include <string>
 

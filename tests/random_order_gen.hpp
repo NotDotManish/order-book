@@ -44,7 +44,9 @@ struct Profile {
 };
 
 // gtest printer (found by ADL) so parameterised test names/params read as the profile name.
-inline void PrintTo(const Profile& p, std::ostream* os) { *os << p.name; }
+inline void PrintTo(const Profile& p, std::ostream* os) {
+    *os << p.name;
+}
 
 class RandomOrderGen {
 public:
@@ -94,7 +96,8 @@ private:
 
     // Cancel a random ID from the pool (swap-and-pop). It may already have filled.
     OrderMsg cancel_live() {
-        const auto i = static_cast<std::size_t>(uniform(0, static_cast<std::int64_t>(live_.size()) - 1));
+        const auto i =
+            static_cast<std::size_t>(uniform(0, static_cast<std::int64_t>(live_.size()) - 1));
         const OrderId id = live_[i];
         live_[i] = live_.back();
         live_.pop_back();
@@ -113,8 +116,8 @@ private:
             if (!live_.empty()) {
                 const OrderId id = live_[static_cast<std::size_t>(
                     uniform(0, static_cast<std::int64_t>(live_.size()) - 1))];
-                return OrderMsg::limit(id, side(), uniform(p_.mid - p_.half_band, p_.mid + p_.half_band),
-                                       qty(), ts_);
+                return OrderMsg::limit(
+                    id, side(), uniform(p_.mid - p_.half_band, p_.mid + p_.half_band), qty(), ts_);
             }
             [[fallthrough]];
         case 4: { // several things wrong at once: pins the validation precedence

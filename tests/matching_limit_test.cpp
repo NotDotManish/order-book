@@ -1,7 +1,6 @@
 #include "recording_sink.hpp"
 
 #include <gtest/gtest.h>
-
 #include <vector>
 
 namespace lob {
@@ -130,9 +129,9 @@ TEST_F(LimitMatching, InvalidMessagesRejectedAndBookUnchanged) {
 // Precedence when several things are wrong: qty, then price, then duplicate ID.
 TEST_F(LimitMatching, ValidationPrecedence) {
     setup({M::limit(1, Side::Buy, 100, 10)});
-    send(M::limit(1, Side::Buy, 0, 0));   // bad qty + bad price + duplicate
-    send(M::limit(1, Side::Buy, 0, 5));   // bad price + duplicate
-    send(M::market(1, Side::Buy, -1));    // bad qty + duplicate
+    send(M::limit(1, Side::Buy, 0, 0)); // bad qty + bad price + duplicate
+    send(M::limit(1, Side::Buy, 0, 5)); // bad price + duplicate
+    send(M::market(1, Side::Buy, -1));  // bad qty + duplicate
     EXPECT_EQ(rec.rejects, (std::vector<RejectEvent>{{1, RejectReason::InvalidQty},
                                                      {1, RejectReason::InvalidPrice},
                                                      {1, RejectReason::InvalidQty}}));

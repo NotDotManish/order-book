@@ -1,13 +1,11 @@
-#include "lob/itch_decoder.hpp"
-
 #include "book_snapshot.hpp"
 #include "lob/invariants.hpp"
+#include "lob/itch_decoder.hpp"
 #include "lob/matching_engine.hpp"
 #include "recording_sink.hpp"
 
-#include <gtest/gtest.h>
-
 #include <cstdio>
+#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <vector>
@@ -39,7 +37,9 @@ std::vector<Event> fixture_events() {
 }
 
 // Message n (1-based, as listed in make_fixtures.py).
-const Event& nth(const std::vector<Event>& ev, std::size_t n) { return ev.at(n - 1); }
+const Event& nth(const std::vector<Event>& ev, std::size_t n) {
+    return ev.at(n - 1);
+}
 
 TEST(ItchDecoder, DecodesEveryFixtureMessage) {
     const auto ev = fixture_events();

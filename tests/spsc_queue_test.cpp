@@ -6,12 +6,11 @@
 #include "lob/spsc_queue.hpp"
 #include "lob/types.hpp"
 
-#include <gtest/gtest.h>
-
 #include <array>
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <gtest/gtest.h>
 #include <limits>
 #include <random>
 #include <string>
@@ -245,7 +244,7 @@ std::uint64_t stress(std::size_t capacity, std::uint64_t n, bool jitter) {
 // Larger under optimised builds; TSan and debug runs are much slower per op.
 #if defined(__SANITIZE_THREAD__) // GCC
 #define LOB_TSAN 1
-#elif defined(__has_feature)     // Clang
+#elif defined(__has_feature) // Clang
 #if __has_feature(thread_sanitizer)
 #define LOB_TSAN 1
 #endif

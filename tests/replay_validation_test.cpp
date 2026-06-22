@@ -1,13 +1,11 @@
 // M3.4: replay validation and the mismatch report.
 
 #include "lob/replay.hpp"
-
 #include "recording_sink.hpp"
-
-#include <gtest/gtest.h>
 
 #include <cstdio>
 #include <cstring>
+#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 
@@ -56,7 +54,9 @@ TEST_P(FixtureFullValidation, NoIssuesWithEveryCheckOnEveryMessage) {
     EXPECT_GT(s.conservation_checks, 0u);
 
     const std::string rep = report_of(r);
-    EXPECT_NE(rep.find("Replay: TEST, mode " + std::string(to_string(GetParam()))), std::string::npos) << rep;
+    EXPECT_NE(rep.find("Replay: TEST, mode " + std::string(to_string(GetParam()))),
+              std::string::npos)
+        << rep;
     EXPECT_NE(rep.find("violations          0"), std::string::npos) << rep;
     EXPECT_EQ(rep.find("First "), std::string::npos) << rep; // no issue list
 }
@@ -69,7 +69,8 @@ INSTANTIATE_TEST_SUITE_P(Modes, FixtureFullValidation,
 class InconsistentFeed : public ::testing::Test {
 protected:
     RecordingSink rec;
-    Replayer r{ReplayMode::Reconstruction, rec, "XYZ", {.conservation = true, .book_check_every = 1}};
+    Replayer r{
+        ReplayMode::Reconstruction, rec, "XYZ", {.conservation = true, .book_check_every = 1}};
     std::uint64_t next_ts = 1;
 
     void SetUp() override {

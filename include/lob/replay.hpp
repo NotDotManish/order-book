@@ -62,16 +62,16 @@ inline constexpr OrderId kStrategyIdBase = OrderId{1} << 62;
 }
 
 enum class IssueKind : std::uint8_t {
-    Reject,           // engine rejected a feed operation: the reference does not resolve
-    Unresolved,       // replace of an order the book does not know
+    Reject,              // engine rejected a feed operation: the reference does not resolve
+    Unresolved,          // replace of an order the book does not know
     ReconstructionTrade, // engine traded in reconstruction mode: the feed's book crossed
-    NotResting,       // matching: executed order unknown to the book
-    NotBestPrice,     // matching: executed order not at the best price
-    NotFirstInQueue,  // matching: at the best price but not first in its queue
-    TradeMismatch,    // matching: engine traded something other than the executed order
-    Crossed,          // best bid >= best ask after a message
-    BookInvariant,    // check_book failed
-    Conservation,     // ConservationChecker failed
+    NotResting,          // matching: executed order unknown to the book
+    NotBestPrice,        // matching: executed order not at the best price
+    NotFirstInQueue,     // matching: at the best price but not first in its queue
+    TradeMismatch,       // matching: engine traded something other than the executed order
+    Crossed,             // best bid >= best ask after a message
+    BookInvariant,       // check_book failed
+    Conservation,        // ConservationChecker failed
 };
 inline constexpr std::size_t kIssueKinds = 10;
 
@@ -97,35 +97,36 @@ struct ValidationOptions {
 };
 
 struct ReplayStats {
-    std::uint64_t messages = 0;        // every message seen (all symbols)
-    std::uint64_t symbol_messages = 0; // messages for the replayed symbol
+    std::uint64_t messages = 0;              // every message seen (all symbols)
+    std::uint64_t symbol_messages = 0;       // messages for the replayed symbol
     std::array<std::uint64_t, 14> by_kind{}; // indexed by itch::EventKind, symbol only
-    std::uint64_t malformed = 0;       // all symbols
+    std::uint64_t malformed = 0;             // all symbols
     std::uint64_t engine_messages = 0;
     std::uint64_t engine_rejects = 0;
     std::array<std::uint64_t, 4> rejects_by_reason{}; // indexed by RejectReason
-    std::uint64_t unresolved = 0;      // replace of an unknown order
+    std::uint64_t unresolved = 0;                     // replace of an unknown order
     std::uint64_t engine_trades = 0;
     Qty engine_trade_shares = 0;
 
     // Matching mode: the feed's visible executions (E, C) and what the engine did.
     std::uint64_t feed_executions = 0;
     Qty feed_execution_shares = 0;
-    std::uint64_t matched = 0;          // engine traded exactly the executed order
-    std::uint64_t trade_mismatches = 0; // engine traded something else: an engine bug
+    std::uint64_t matched = 0;            // engine traded exactly the executed order
+    std::uint64_t trade_mismatches = 0;   // engine traded something else: an engine bug
     std::uint64_t exec_price_differs = 0; // C executions: feed price != display price (expected)
-    std::uint64_t exc_not_resting = 0;  // priority exceptions (see IssueKind)
+    std::uint64_t exc_not_resting = 0;    // priority exceptions (see IssueKind)
     std::uint64_t exc_not_best = 0;
     std::uint64_t exc_not_front = 0;
 
     // Strategy orders resting alongside the feed (M5.4, matching mode only).
-    std::uint64_t strategy_messages = 0;      // submitted by the strategy
-    std::uint64_t strategy_rejects = 0;       // engine rejects of strategy messages (not violations)
-    std::uint64_t strategy_fills = 0;         // trades against a strategy order
+    std::uint64_t strategy_messages = 0; // submitted by the strategy
+    std::uint64_t strategy_rejects = 0;  // engine rejects of strategy messages (not violations)
+    std::uint64_t strategy_fills = 0;    // trades against a strategy order
     Qty strategy_fill_shares = 0;
-    std::uint64_t strategy_fills_on_executions = 0;   // filled ahead of an executed feed order
-    std::uint64_t strategy_fills_on_crossing_adds = 0; // filled by a feed order priced through the quote
-    std::uint64_t strategy_orders_crossed_out = 0;    // rest of a crossed quote, cancelled
+    std::uint64_t strategy_fills_on_executions = 0; // filled ahead of an executed feed order
+    std::uint64_t strategy_fills_on_crossing_adds =
+        0; // filled by a feed order priced through the quote
+    std::uint64_t strategy_orders_crossed_out = 0; // rest of a crossed quote, cancelled
 
     // Validation.
     std::uint64_t cross_checks = 0;        // best bid < best ask checks (one per symbol message)
@@ -191,13 +192,15 @@ private:
         explicit Tap(EventSink& down) noexcept : down_(down) {}
         void on_accepted(const OrderMsg& m) override { down_.on_accepted(m); }
         void on_trade(const Trade& t) override;
-        void on_cancelled(OrderId id, Qty rem, CancelReason r) override { down_.on_cancelled(id, rem, r); }
+        void on_cancelled(OrderId id, Qty rem, CancelReason r) override {
+            down_.on_cancelled(id, rem, r);
+        }
         void on_reduced(OrderId id, Qty by, Qty rem) override { down_.on_reduced(id, by, rem); }
         void on_rejected(const OrderMsg& m, RejectReason r) override;
         void on_top_of_book(const TopOfBook& t) override { down_.on_top_of_book(t); }
 
-        std::vector<Trade> captured;                               // since last clear
-        std::vector<std::pair<OrderMsg, RejectReason>> rejected;   // since last clear
+        std::vector<Trade> captured;                             // since last clear
+        std::vector<std::pair<OrderMsg, RejectReason>> rejected; // since last clear
         std::uint64_t trades = 0;
         Qty trade_shares = 0;
 
@@ -206,7 +209,8 @@ private:
     };
 
     void send(const itch::Event& e, const OrderMsg& m);
-    void send_feed_limit(const itch::Event& e, const OrderMsg& m); // fills crossed strategy quotes first
+    void send_feed_limit(const itch::Event& e,
+                         const OrderMsg& m); // fills crossed strategy quotes first
     void match_execution(const itch::Event& e);
     void issue(IssueKind kind, const itch::Event& e, OrderId ref, std::string what);
     void check_after(const itch::Event& e);

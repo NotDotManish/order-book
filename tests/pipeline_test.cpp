@@ -1,14 +1,12 @@
 // M4.5: the two-thread pipeline gives exactly the same engine events and book
 // as calling the engine directly. Meaningful under the tsan preset.
 
-#include "lob/pipeline.hpp"
-
 #include "book_snapshot.hpp"
+#include "lob/pipeline.hpp"
 #include "random_order_gen.hpp"
 #include "recording_sink.hpp"
 
 #include <gtest/gtest.h>
-
 #include <stdexcept>
 #include <string>
 #include <vector>

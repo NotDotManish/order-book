@@ -27,11 +27,10 @@
 //
 // Release builds only: timings of unoptimised code are meaningless.
 
+#include "itch_day.hpp"
 #include "lob/latency_histogram.hpp"
 #include "lob/matching_engine.hpp"
 #include "lob/pipeline.hpp"
-
-#include "itch_day.hpp"
 #include "random_order_gen.hpp"
 
 #include <algorithm>
@@ -58,7 +57,8 @@ using Clock = std::chrono::steady_clock;
 
 inline std::uint64_t now_ns() noexcept {
     return static_cast<std::uint64_t>(
-        std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count());
+        std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch())
+            .count());
 }
 
 constexpr std::size_t kMsgTypes = 4;
@@ -99,16 +99,20 @@ std::unique_ptr<Result> measure(const std::vector<OrderMsg>& msgs, int passes) {
 }
 
 void print_header() {
-    std::printf("  %-22s %12s %7s %7s %7s %7s %7s %8s %8s %9s\n", "", "messages", "mean", "p50", "p90", "p99",
-                "p99.9", "p99.99", "max", "timed/msg");
+    std::printf("  %-22s %12s %7s %7s %7s %7s %7s %8s %8s %9s\n", "", "messages", "mean", "p50",
+                "p90", "p99", "p99.9", "p99.99", "max", "timed/msg");
 }
 
 void print_row(std::string_view name, const LatencyHistogram& h, double timed_ns_per_msg) {
-    std::printf("  %-22.*s %12llu %7.1f %7llu %7llu %7llu %7llu %8llu %8llu", static_cast<int>(name.size()),
-                name.data(), static_cast<unsigned long long>(h.count()), h.mean(),
-                static_cast<unsigned long long>(h.percentile(50)), static_cast<unsigned long long>(h.percentile(90)),
-                static_cast<unsigned long long>(h.percentile(99)), static_cast<unsigned long long>(h.percentile(99.9)),
-                static_cast<unsigned long long>(h.percentile(99.99)), static_cast<unsigned long long>(h.max()));
+    std::printf("  %-22.*s %12llu %7.1f %7llu %7llu %7llu %7llu %8llu %8llu",
+                static_cast<int>(name.size()), name.data(),
+                static_cast<unsigned long long>(h.count()), h.mean(),
+                static_cast<unsigned long long>(h.percentile(50)),
+                static_cast<unsigned long long>(h.percentile(90)),
+                static_cast<unsigned long long>(h.percentile(99)),
+                static_cast<unsigned long long>(h.percentile(99.9)),
+                static_cast<unsigned long long>(h.percentile(99.99)),
+                static_cast<unsigned long long>(h.max()));
     if (timed_ns_per_msg > 0) {
         std::printf(" %9.1f", timed_ns_per_msg);
     }
@@ -147,11 +151,13 @@ void report_clock() {
     }
     const double read_ns = static_cast<double>(now_ns() - a) / kN;
     std::printf("Clock: steady_clock, resolution %llu ns, read cost %.1f ns (checksum %llu)\n",
-                static_cast<unsigned long long>(resolution), read_ns, static_cast<unsigned long long>(sink & 1));
-    std::printf("Empty timed region (measurement floor): p50 %llu ns, p99 %llu ns, p99.9 %llu ns\n\n",
-                static_cast<unsigned long long>(floor.percentile(50)),
-                static_cast<unsigned long long>(floor.percentile(99)),
-                static_cast<unsigned long long>(floor.percentile(99.9)));
+                static_cast<unsigned long long>(resolution), read_ns,
+                static_cast<unsigned long long>(sink & 1));
+    std::printf(
+        "Empty timed region (measurement floor): p50 %llu ns, p99 %llu ns, p99.9 %llu ns\n\n",
+        static_cast<unsigned long long>(floor.percentile(50)),
+        static_cast<unsigned long long>(floor.percentile(99)),
+        static_cast<unsigned long long>(floor.percentile(99.9)));
 }
 
 // --- queue latency (M4.6) ---------------------------------------------------
@@ -169,8 +175,8 @@ struct QueueResult {
 };
 
 // rate_per_us == 0: unpaced (the producer pushes as fast as the queue allows).
-std::unique_ptr<QueueResult> queue_run(const std::vector<OrderMsg>& msgs, std::size_t capacity, double rate_per_us,
-                                       bool record = true) {
+std::unique_ptr<QueueResult> queue_run(const std::vector<OrderMsg>& msgs, std::size_t capacity,
+                                       double rate_per_us, bool record = true) {
     auto r = std::make_unique<QueueResult>();
     EventSink null;
     auto engine = std::make_unique<MatchingEngine>(null);
@@ -201,7 +207,8 @@ std::unique_ptr<QueueResult> queue_run(const std::vector<OrderMsg>& msgs, std::s
                 r->to_done.record(done - s.pushed_ns);
             }
         });
-    r->achieved_rate = static_cast<double>(msgs.size()) / (static_cast<double>(now_ns() - start) / 1000.0);
+    r->achieved_rate =
+        static_cast<double>(msgs.size()) / (static_cast<double>(now_ns() - start) / 1000.0);
     return r;
 }
 
@@ -212,22 +219,28 @@ void queue_section(const std::vector<OrderMsg>& msgs, std::string_view name) {
     (void)queue_run(msgs, 4096, 0, false); // warm-up
     std::printf("  %-26s %9s %8s | %-26s | %-26s\n", "", "achieved", "queue", "push -> pop (ns)",
                 "push -> processed (ns)");
-    std::printf("  %-26s %9s %8s | %8s %8s %8s | %8s %8s %8s\n", "load", "M msg/s", "full/msg", "p50", "p99",
-                "p99.9", "p50", "p99", "p99.9");
+    std::printf("  %-26s %9s %8s | %8s %8s %8s | %8s %8s %8s\n", "load", "M msg/s", "full/msg",
+                "p50", "p99", "p99.9", "p50", "p99", "p99.9");
     struct Config {
         const char* label;
         std::size_t capacity;
         double rate;
     };
-    for (const Config& c : {Config{"paced 1 M msg/s, cap 4096", 4096, 1.0}, Config{"paced 5 M msg/s, cap 4096", 4096, 5.0},
-                            Config{"paced 8 M msg/s, cap 4096", 4096, 8.0}, Config{"saturated, cap 64", 64, 0},
-                            Config{"saturated, cap 4096", 4096, 0}, Config{"saturated, cap 65536", 65536, 0}}) {
+    for (const Config& c :
+         {Config{"paced 1 M msg/s, cap 4096", 4096, 1.0},
+          Config{"paced 5 M msg/s, cap 4096", 4096, 5.0},
+          Config{"paced 8 M msg/s, cap 4096", 4096, 8.0}, Config{"saturated, cap 64", 64, 0},
+          Config{"saturated, cap 4096", 4096, 0}, Config{"saturated, cap 65536", 65536, 0}}) {
         const auto r = queue_run(msgs, c.capacity, c.rate);
-        const auto pct = [](const LatencyHistogram& h, double p) { return static_cast<unsigned long long>(h.percentile(p)); };
-        std::printf("  %-26s %9.2f %8.3f | %8llu %8llu %8llu | %8llu %8llu %8llu\n", c.label, r->achieved_rate,
-                    static_cast<double>(r->stats.producer_waits) / static_cast<double>(r->stats.messages),
-                    pct(r->to_pop, 50), pct(r->to_pop, 99), pct(r->to_pop, 99.9), pct(r->to_done, 50),
-                    pct(r->to_done, 99), pct(r->to_done, 99.9));
+        const auto pct = [](const LatencyHistogram& h, double p) {
+            return static_cast<unsigned long long>(h.percentile(p));
+        };
+        std::printf("  %-26s %9.2f %8.3f | %8llu %8llu %8llu | %8llu %8llu %8llu\n", c.label,
+                    r->achieved_rate,
+                    static_cast<double>(r->stats.producer_waits) /
+                        static_cast<double>(r->stats.messages),
+                    pct(r->to_pop, 50), pct(r->to_pop, 99), pct(r->to_pop, 99.9),
+                    pct(r->to_done, 50), pct(r->to_done, 99), pct(r->to_done, 99.9));
     }
     std::printf("\n");
 }
@@ -252,7 +265,8 @@ constexpr bool kOptimisedBuild = false;
 
 int main(int argc, char** argv) {
     if (!kOptimisedBuild) {
-        std::fprintf(stderr, "latency_bench: build with the release preset (NDEBUG not set; timings would be meaningless)\n");
+        std::fprintf(stderr, "latency_bench: build with the release preset (NDEBUG not set; "
+                             "timings would be meaningless)\n");
         return 2;
     }
     int passes = 5;
@@ -271,7 +285,8 @@ int main(int argc, char** argv) {
         } else if (a == "--smoke") {
             smoke = true;
         } else {
-            std::fprintf(stderr, "usage: %s [--passes N] [--section engine|queue|all] [--smoke]\n", argv[0]);
+            std::fprintf(stderr, "usage: %s [--passes N] [--section engine|queue|all] [--smoke]\n",
+                         argv[0]);
             return 2;
         }
     }
@@ -299,10 +314,11 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    std::printf("Latency per message in ns: %d timed passes after 1 warm-up pass, fresh engine per pass.\n"
-                "Percentiles are histogram bucket upper bounds; timed/msg is wall time per message\n"
-                "including the two clock reads.\n\n",
-                passes);
+    std::printf(
+        "Latency per message in ns: %d timed passes after 1 warm-up pass, fresh engine per pass.\n"
+        "Percentiles are histogram bucket upper bounds; timed/msg is wall time per message\n"
+        "including the two clock reads.\n\n",
+        passes);
     print_header();
 
     if (day != nullptr) {

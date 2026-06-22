@@ -67,17 +67,21 @@ std::optional<Options> parse_args(int argc, char** argv) {
         };
         if (a == "--symbol") {
             const auto v = value();
-            if (!v) return std::nullopt;
+            if (!v)
+                return std::nullopt;
             o.symbol = std::string(*v);
         } else if (a == "--mode") {
             const auto v = value();
-            if (!v) return std::nullopt;
+            if (!v)
+                return std::nullopt;
             o.reconstruction = *v == "reconstruction" || *v == "both";
             o.matching = *v == "matching" || *v == "both";
-            if (!o.reconstruction && !o.matching) return std::nullopt;
+            if (!o.reconstruction && !o.matching)
+                return std::nullopt;
         } else if (a == "--check") {
             const auto v = value();
-            if (!v) return std::nullopt;
+            if (!v)
+                return std::nullopt;
             if (*v == "fast") {
                 o.validation = {.conservation = false, .book_check_every = 10'000};
             } else if (*v == "full") {
@@ -89,12 +93,15 @@ std::optional<Options> parse_args(int argc, char** argv) {
             }
         } else if (a == "--until") {
             const auto v = value();
-            if (!v) return std::nullopt;
+            if (!v)
+                return std::nullopt;
             o.until = parse_hms(*v);
-            if (!o.until) return std::nullopt;
+            if (!o.until)
+                return std::nullopt;
         } else if (a == "--depth") {
             const auto v = value();
-            if (!v) return std::nullopt;
+            if (!v)
+                return std::nullopt;
             o.depth = static_cast<std::size_t>(std::strtoul(std::string(*v).c_str(), nullptr, 10));
         } else if (o.path.empty() && (a == "-" || a.substr(0, 2) != "--")) {
             o.path = std::string(a);
@@ -119,7 +126,8 @@ bool same_book(const OrderBook& x, const OrderBook& y) {
             if (ix->first != iy->first || ix->second.order_count() != iy->second.order_count()) {
                 return false;
             }
-            for (auto ox = ix->second.begin(), oy = iy->second.begin(); ox != ix->second.end(); ++ox, ++oy) {
+            for (auto ox = ix->second.begin(), oy = iy->second.begin(); ox != ix->second.end();
+                 ++ox, ++oy) {
                 if (ox->id != oy->id || ox->qty != oy->qty) {
                     return false;
                 }
@@ -152,10 +160,12 @@ int main(int argc, char** argv) {
     EventSink null_rec, null_mat;
     std::vector<std::unique_ptr<Replayer>> replayers;
     if (o.reconstruction) {
-        replayers.push_back(std::make_unique<Replayer>(ReplayMode::Reconstruction, null_rec, o.symbol, o.validation));
+        replayers.push_back(std::make_unique<Replayer>(ReplayMode::Reconstruction, null_rec,
+                                                       o.symbol, o.validation));
     }
     if (o.matching) {
-        replayers.push_back(std::make_unique<Replayer>(ReplayMode::Matching, null_mat, o.symbol, o.validation));
+        replayers.push_back(
+            std::make_unique<Replayer>(ReplayMode::Matching, null_mat, o.symbol, o.validation));
     }
     const bool both = replayers.size() == 2;
     std::uint64_t comparisons = 0, divergences = 0;
@@ -186,7 +196,8 @@ int main(int argc, char** argv) {
         r->finish();
     }
     compare();
-    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const double secs =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 
     if (st == itch::FrameReader::Status::Truncated) {
         std::printf("warning: input ended in the middle of a message\n");

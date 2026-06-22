@@ -16,15 +16,13 @@
 // messages for PreMapped. Needs data/raw/itch/AAPL.itch (or LOB_ITCH_FILE);
 // skipped otherwise.
 
+#include "itch_day.hpp"
 #include "lob/itch_decoder.hpp"
 #include "lob/matching_engine.hpp"
 #include "lob/order_mapper.hpp"
 #include "lob/pipeline.hpp"
 
-#include "itch_day.hpp"
-
 #include <benchmark/benchmark.h>
-
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -40,7 +38,8 @@ using namespace lob;
 
 bool skip_without_data(benchmark::State& st) {
     if (bench::itch_day() == nullptr) {
-        st.SkipWithMessage("no ITCH file at " + bench::itch_path() + " (run data/fetch_itch_sample.sh AAPL)");
+        st.SkipWithMessage("no ITCH file at " + bench::itch_path() +
+                           " (run data/fetch_itch_sample.sh AAPL)");
         return true;
     }
     return false;
@@ -49,8 +48,9 @@ bool skip_without_data(benchmark::State& st) {
 void set_counters(benchmark::State& st, std::size_t items, const PipelineStats* ps = nullptr) {
     const auto n = static_cast<double>(items);
     st.SetItemsProcessed(st.iterations() * static_cast<std::int64_t>(items));
-    st.counters["ns/msg"] = benchmark::Counter(static_cast<double>(st.iterations()) * n,
-                                               benchmark::Counter::kIsRate | benchmark::Counter::kInvert);
+    st.counters["ns/msg"] =
+        benchmark::Counter(static_cast<double>(st.iterations()) * n,
+                           benchmark::Counter::kIsRate | benchmark::Counter::kInvert);
     if (ps != nullptr) {
         // Per message, from the last iteration: how often each side had to wait.
         const auto msgs = static_cast<double>(ps->messages);
@@ -85,7 +85,10 @@ void BM_EndToEnd_SingleThread(benchmark::State& st) {
     }
     set_counters(st, frames.size());
 }
-BENCHMARK(BM_EndToEnd_SingleThread)->Name("EndToEnd/single_thread")->UseRealTime()->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_EndToEnd_SingleThread)
+    ->Name("EndToEnd/single_thread")
+    ->UseRealTime()
+    ->Unit(benchmark::kMillisecond);
 
 void BM_EndToEnd_Pipeline(benchmark::State& st) {
     if (skip_without_data(st)) {
@@ -146,7 +149,10 @@ void BM_PreMapped_SingleThread(benchmark::State& st) {
     }
     set_counters(st, msgs.size());
 }
-BENCHMARK(BM_PreMapped_SingleThread)->Name("PreMapped/single_thread")->UseRealTime()->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_PreMapped_SingleThread)
+    ->Name("PreMapped/single_thread")
+    ->UseRealTime()
+    ->Unit(benchmark::kMillisecond);
 
 void BM_PreMapped_Pipeline(benchmark::State& st) {
     if (skip_without_data(st)) {
