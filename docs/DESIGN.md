@@ -848,3 +848,14 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
 - **Rebates are shown as separate arithmetic, not folded into the P&L.** The fee schedule is tier-dependent and wasn't modelled. Mixing an assumed credit into the backtest would make the main number depend on a guess; a side table shows that it changes break-even only for the widest setting.
 - **Negative results reported as found.** No parameter was profitable; the write-up explains why with measured evidence (edge vs markouts, crossing-fill share, time-of-day concentration) instead of searching the grid for a winner.
 - **Suggestions are listed, not built** (signals, event-aware quoting, multi-day evaluation), per the project's scope rule.
+
+## M6: Polish
+
+### M6.1 README
+
+**Chosen.** The README follows the ten-part structure set at the start: overview, features, architecture, milestones, build and run, benchmarks, backtest results, design decisions, data, limitations. It's written as the front page, so each section leads with a result or command and links to the detailed doc.
+
+- **Only measured numbers.** The benchmark table shows final values with the configuration, throughput, p50, p99 and p99.9 columns. An earlier estimated throughput for the matching stream was replaced by a fresh interleaved measurement (21.1M msg/s, the same as the reconstruction stream). Ranges are given where repeated runs differ, and the two queue rows say when they were measured.
+- **Design decisions as one-line bullets with deep links** into DESIGN.md (a script generated the GitHub anchors).
+- **Limitations separated from "what I'd add next",** including what a production engine would need that this one deliberately doesn't have (multi-symbol routing, amend, self-trade prevention, gateway, persistence).
+- **Checked mechanically:** all 39 relative links in the README and docs resolve (files and anchors), and there are no dates.
