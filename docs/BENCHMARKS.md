@@ -1,6 +1,6 @@
 # Benchmarks
 
-Progress: M4.1 single-threaded throughput baseline ✓ · M4.2 latency percentiles ✓ · M4.6 pipeline vs single-threaded ✓ · M4.8 before/after optimisation
+Progress: M4.1 single-threaded throughput baseline ✓ · M4.2 latency percentiles ✓ · M4.6 pipeline vs single-threaded ✓ · M4.7 profile ✓ · M4.8 before/after optimisation
 
 ## Setup
 
@@ -124,3 +124,53 @@ Each message is stamped when the intake thread emits it; the matching thread rec
 Pure spinning cuts the low-load p99 from microseconds to ~230 ns and lets the consumer sustain 8 M msg/s, at the cost of a core at 100% even when idle. The default stays spin-then-yield; the choice is recorded in DESIGN.md.
 
 - **One run in three was disturbed:** at 5 M msg/s (well within capacity) the queue was full 66% of the time and p50 was 557 µs, as if the matching thread ran much slower for that whole run (likely placed on an efficiency core; QoS is only a hint on macOS). It shows how a slower consumer turns directly into queueing delay. Excluded from the table above.
+
+## M4.7 Profile
+
+Instruments Time Profiler (`xctrace`, 1 ms sampling) on the `profile` preset (release flags plus `-g`; Apple's arm64 ABI keeps frame pointers, so stacks are complete), summarised with `bench/profile_summary.py`. Each hypothesis from M4.1–M4.6 was then tested with a targeted experiment rather than read off the profile alone.
+
+```sh
+cmake --preset profile && cmake --build --preset profile
+xcrun xctrace record --template 'Time Profiler' --output results/raw/profiles/engine.trace \
+    --launch -- build/profile/bench/engine_bench --benchmark_filter=BM_Replay_Engine/reconstruction --benchmark_min_time=15s
+xcrun xctrace export --input results/raw/profiles/engine.trace \
+    --xpath '/trace-toc/run[@number="1"]/data/table[@schema="time-profile"]' > results/raw/profiles/engine.xml
+python3 bench/profile_summary.py results/raw/profiles/engine.xml "MatchingEngine::process" --children "MatchingEngine::process"
+```
+
+### The engine's hot spot: heap allocation
+
+28,029 samples inside `MatchingEngine::process` on the AAPL replay stream:
+
+| Where the time goes | Share of samples |
+|---|---:|
+| **`operator new` + `operator delete` (inclusive)** | **49%** |
+| Self time inside `libsystem_malloc` alone | 42% |
+| ID index (`unordered_map`): find, bucket modulo, emplace, erase | ~21% |
+| Price levels (`std::map`): tree search and the price comparator | ~11% |
+| Everything else, including the matching logic itself | ~10% |
+
+The single biggest self-time entries are `tiny_malloc_from_free_list` (9.0%), the index's `find` (7.3%), the price map's `__find_equal` (6.9%), `tiny_free_no_lock` (6.3%) and `free_tiny` (6.2%). `__constrain_hash` (5.7%) is libc++ reducing the hash modulo a prime bucket count, which is an integer division.
+
+**Why so much allocation:** counting `operator new`/`delete` on the AAPL stream gives **2.19 allocations per limit order and 2.16 frees per cancel** (1.76 per partial cancel, which only frees when the order is fully removed). Each resting order is two heap nodes: one `std::list` node in its price level and one `unordered_map` node in the ID index. A new price level adds a `std::map` node (the extra ~0.19). That is ~3.9M `malloc`/`free` calls for 1.78M messages, each also a likely cache miss on a scattered node.
+
+### Hypotheses from earlier milestones
+
+| Hypothesis | Experiment | Verdict |
+|---|---|---|
+| Allocation and node-chasing dominate the engine (M4.1) | Time Profiler + allocation count | **Confirmed**: ~49% in `new`/`delete`, ~32% in the two node-based containers |
+| Index rehash causes the latency tail (M4.2) | Count rehashes and time each; rerun with the index pre-sized to 65,536, 3 runs | **Rejected as the tail driver.** 15 rehashes per day, median 1.4–3.9 µs, max ~180–188 µs every run: they are the largest single spikes but only 0.0008% of messages, far beyond p99.99. Pre-sizing removes them yet makes p99.9 slightly *worse* every run (333–666 ns vs 292 ns), probably because a 64k bucket array has worse locality while the book is small. Not worth changing |
+| The pipeline's `head_` line ping-pongs between cores (M4.6) | Per-thread profile of the pre-mapped pipeline | **Not supported.** The consumer spends 92.5% of its samples in `process()` and only 0.3% in `try_pop`; the producer spends 52% in `sched_yield` (`swtch_pri`) and the rest retrying `try_push`. The consumer's extra cost shows up instead as `process()` self time rising from 3.2% to 8.9% of samples |
+| A busy second core slows the engine (clock speed shared within the cluster) | Engine alone vs alongside a thread that spins / yields / reads an unshared atomic, 12 interleaved rounds | **Small: 2–3%.** Not the explanation for the pipeline's +20–34 ns per message |
+| What remains for the pipeline | (inference) | The first thing `process()` does is read the message's type, and that message was just written by the other core, so its cache line must be fetched across cores; out-of-order execution charges that stall to the first instruction that uses the data (in `process()`), not to the copy in `try_pop`. This fits all the observations above, but confirming it directly needs cache-miss counters |
+| `replay_cli` is ~4× slower per mode than the replay layer (M4.1) | Time Profiler on `replay_cli --mode reconstruction` | **Found: validation tooling, not the engine.** 75% of its samples are in `check_after`, mostly `new`/`delete` and string building: `check_book` builds a description string for every level and every resting order on every check, even though they are only used when a check fails |
+
+**Measurement hazard found on the way.** This is a fanless laptop. After a few minutes of sustained load, the same single-threaded pass drifted from 92 to 140–180 ns/message, which made a first, block-ordered version of the co-busy experiment meaningless (the "alone" control run last was the slowest). The fix was to interleave conditions round by round and compare each run with the control from the same round, and to use Google Benchmark's `--benchmark_enable_random_interleaving` when comparing configurations. Under sustained load, CV rose to 10–14%. Earlier tables were taken from cool runs; M4.8 uses interleaved before/after runs.
+
+`engine_bench` now also requests a performance core: 16% of its profiled samples had been on efficiency cores.
+
+### Candidates for M4.8
+
+1. **Pool-allocated order nodes** (recommended): a free-list pool for the per-order nodes, used as the allocator for the price-level list and the index. It targets the ~49% directly, keeps the containers and their tests, and adds no dependency. Expected: most of the `malloc`/`free` cost goes; node-chasing stays.
+2. **Intrusive order list + open-addressing index**: orders live in a pool and are linked directly; the index is a flat, power-of-two table from ID to slot. Removes both allocations *and* the bucket modulo and most pointer chasing; a bigger rewrite of `PriceLevel` and `OrderBook`.
+3. **Flat price-level array indexed by tick**: replaces the `std::map` (~11%). AAPL rests orders across a wide price range, so it needs a sliding window or a sparse fallback, and it attacks the smaller share.

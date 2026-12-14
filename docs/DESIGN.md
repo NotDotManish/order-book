@@ -647,3 +647,17 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
 - **Time `apps/pipeline` from the shell.** Includes file I/O and process start-up; fine as a sanity check (0.22 s on AAPL), not as a measurement.
 - **Measure latency only saturated.** That reports queue depth, not the queue.
 - **Stamp in the engine's `ts` field.** No new type would be needed, but it would change engine input; a wrapper struct through the generic core keeps the engine's input untouched.
+
+### M4.7 Profiling method
+
+**Chosen.**
+- **Instruments Time Profiler through `xctrace`**, on the existing benchmark binaries built with the new `profile` preset (release flags plus `-g`). The profile then covers exactly the loops behind the M4.1 and M4.6 numbers. Apple's arm64 ABI always keeps frame pointers, so call stacks are complete without extra flags.
+- **Command-line export plus `bench/profile_summary.py`** (stdlib only). Totals are restricted to samples whose stack contains the function being studied (e.g. `MatchingEngine::process`), with self time by function and library, inclusive time, and direct callees. That makes the numbers reproducible and quotable instead of screenshots. Raw traces stay in gitignored `results/raw/profiles/`: they record the device, user and date.
+- **Every hypothesis tested by an experiment, not read off a profile.** A profile says where samples land; it doesn't say why, and an out-of-order CPU attributes a stall to the instruction that consumes the data rather than to the one that caused the miss. Allocation counts, rehash timing with and without `reserve`, and a co-busy core experiment turned "probably" into numbers, and rejected two of the three earlier hypotheses.
+- **Interleaving for any comparison.** The fanless test machine drifts under sustained load (92 → 180 ns per message). Conditions are interleaved round by round and compared within each round, or run with `--benchmark_enable_random_interleaving`.
+
+**Alternatives.**
+- **The Instruments GUI.** Fine for exploring, but its results can't be diffed, scripted or quoted.
+- **`sample`** (built-in, no Xcode needed). Coarser, and the output is harder to aggregate.
+- **CPU Counters / Processor Trace templates.** These would confirm the pipeline's cross-core miss directly, but configuring Apple's PMU events through `xctrace` is fiddly; the per-thread profile plus the co-busy experiment narrowed it enough for this milestone.
+- **Recording traces at the default timestamped file names.** Kept out of the repo by design (CLAUDE.md: no dates in committed files).
