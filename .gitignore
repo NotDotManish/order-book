@@ -1,0 +1,21 @@
+# Build output
+build/
+compile_commands.json
+.cache/
+
+# Raw benchmark output (contains run dates/hosts) and raw market data
+results/raw/
+data/raw/
+
+# Private notes
+notes/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.so
+*.egg-info/
+
+# OS / editor
+.DS_Store
