@@ -39,9 +39,9 @@ public:
     void on_trade(const Trade& t) override {
         ++trades;
         volume += t.qty;
-        std::printf("#%llu TRADE  aggressor=%llu %s resting=%llu price=%lld qty=%lld\n", ull(msg_no),
-                    ull(t.aggressor_id), sv(to_string(t.aggressor_side)), ull(t.resting_id),
-                    ll(t.price), ll(t.qty));
+        std::printf("#%llu TRADE  aggressor=%llu %s resting=%llu price=%lld qty=%lld\n",
+                    ull(msg_no), ull(t.aggressor_id), sv(to_string(t.aggressor_side)),
+                    ull(t.resting_id), ll(t.price), ll(t.qty));
     }
     void on_cancelled(OrderId id, Qty remaining, CancelReason why) override {
         ++cancels;

@@ -2,15 +2,13 @@
 // (data/fixtures/itch/make_fixtures.py): the book after every message, the
 // itch_extract output, every byte prefix of the file, and a corrupted copy.
 
-#include "lob/replay.hpp"
-
 #include "book_snapshot.hpp"
+#include "lob/replay.hpp"
 #include "recording_sink.hpp"
-
-#include <gtest/gtest.h>
 
 #include <cstdint>
 #include <cstdio>
+#include <gtest/gtest.h>
 #include <initializer_list>
 #include <memory>
 #include <set>
@@ -97,25 +95,32 @@ constexpr Price k99_99 = 999'900, k100_00 = 1'000'000, k100_01 = 1'000'100, k100
 BookSnapshot expected_after(std::size_t n) {
     std::vector<std::pair<std::size_t, BookSnapshot>> steps = {
         {0, {}},
-        {6, {{level(k100_00, {{1, 100}})}, {}}},                                       // A ref 1
-        {7, {{level(k100_00, {{1, 100}}), level(k99_99, {{2, 200}})}, {}}},           // A ref 2
-        {8, {{level(k100_00, {{1, 100}}), level(k99_99, {{2, 200}})},                 // F ref 3
-             {level(k100_02, {{3, 150}})}}},
-        {10, {{level(k100_00, {{1, 100}}), level(k99_99, {{2, 200}})},                // A ref 5
-              {level(k100_02, {{3, 150}}), level(k100_03, {{5, 100}})}}},
-        {13, {{level(k100_00, {{1, 100}}), level(k99_99, {{2, 200}})},                // E ref 3 50
-              {level(k100_02, {{3, 100}}), level(k100_03, {{5, 100}})}}},
-        {14, {{level(k100_00, {{1, 70}}), level(k99_99, {{2, 200}})},                 // C ref 1 30
-              {level(k100_02, {{3, 100}}), level(k100_03, {{5, 100}})}}},
-        {15, {{level(k100_00, {{1, 70}}), level(k99_99, {{2, 150}})},                 // X ref 2 50
-              {level(k100_02, {{3, 100}}), level(k100_03, {{5, 100}})}}},
-        {16, {{level(k100_00, {{1, 70}}), level(k99_99, {{2, 150}})},                 // U 5 -> 6
-              {level(k100_01, {{6, 80}}), level(k100_02, {{3, 100}})}}},
-        {18, {{level(k100_00, {{1, 70}}), level(k99_99, {{2, 150}})},                 // E ref 6 80
-              {level(k100_02, {{3, 100}})}}},
-        {19, {{level(k99_99, {{2, 150}})}, {level(k100_02, {{3, 100}})}}},            // D ref 1
-        {23, {{level(k99_99, {{2, 150}})}, {level(k100_02, {{3, 100}, {7, 40}})}}},   // A ref 7
-        {24, {{level(k99_99, {{2, 150}})}, {level(k100_02, {{7, 40}})}}},             // E ref 3 100
+        {6, {{level(k100_00, {{1, 100}})}, {}}},                            // A ref 1
+        {7, {{level(k100_00, {{1, 100}}), level(k99_99, {{2, 200}})}, {}}}, // A ref 2
+        {8,
+         {{level(k100_00, {{1, 100}}), level(k99_99, {{2, 200}})}, // F ref 3
+          {level(k100_02, {{3, 150}})}}},
+        {10,
+         {{level(k100_00, {{1, 100}}), level(k99_99, {{2, 200}})}, // A ref 5
+          {level(k100_02, {{3, 150}}), level(k100_03, {{5, 100}})}}},
+        {13,
+         {{level(k100_00, {{1, 100}}), level(k99_99, {{2, 200}})}, // E ref 3 50
+          {level(k100_02, {{3, 100}}), level(k100_03, {{5, 100}})}}},
+        {14,
+         {{level(k100_00, {{1, 70}}), level(k99_99, {{2, 200}})}, // C ref 1 30
+          {level(k100_02, {{3, 100}}), level(k100_03, {{5, 100}})}}},
+        {15,
+         {{level(k100_00, {{1, 70}}), level(k99_99, {{2, 150}})}, // X ref 2 50
+          {level(k100_02, {{3, 100}}), level(k100_03, {{5, 100}})}}},
+        {16,
+         {{level(k100_00, {{1, 70}}), level(k99_99, {{2, 150}})}, // U 5 -> 6
+          {level(k100_01, {{6, 80}}), level(k100_02, {{3, 100}})}}},
+        {18,
+         {{level(k100_00, {{1, 70}}), level(k99_99, {{2, 150}})}, // E ref 6 80
+          {level(k100_02, {{3, 100}})}}},
+        {19, {{level(k99_99, {{2, 150}})}, {level(k100_02, {{3, 100}})}}},          // D ref 1
+        {23, {{level(k99_99, {{2, 150}})}, {level(k100_02, {{3, 100}, {7, 40}})}}}, // A ref 7
+        {24, {{level(k99_99, {{2, 150}})}, {level(k100_02, {{7, 40}})}}},           // E ref 3 100
     };
     BookSnapshot out;
     for (auto& [at, book] : steps) {
@@ -261,7 +266,8 @@ TEST(FixtureRecording, RecordedStreamReproducesTheBook) {
 TEST(FixtureCorruption, OverExecutionIsReportedInBothModes) {
     Bytes bytes = read_fixture("basic_session.itch");
     const auto ends = message_ends(bytes);
-    const std::size_t msg24 = ends[22] + 2; // message 24 starts after message 23's end + its length prefix
+    const std::size_t msg24 =
+        ends[22] + 2; // message 24 starts after message 23's end + its length prefix
     ASSERT_EQ(bytes[msg24], 'E');
     // E layout: type(1) locate(2) tracking(2) timestamp(6) ref(8) shares(4) match(8).
     const std::size_t shares_at = msg24 + 19;

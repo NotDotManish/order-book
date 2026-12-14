@@ -60,5 +60,5 @@ Progress is tracked by milestone only.
 
 ## M6: Polish (v1.0.0)
 - [x] M6.1 README finalised
-- [ ] M6.2 clang-format across the repo; dead code removed; consistent naming; warning-free build
+- [x] M6.2 clang-format across the repo; dead code removed; consistent naming; warning-free build
 - [ ] M6.3 Optional: GitHub Actions build + test (debug + tsan)

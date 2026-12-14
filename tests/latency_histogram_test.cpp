@@ -1,10 +1,9 @@
 #include "lob/latency_histogram.hpp"
 
-#include <gtest/gtest.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <gtest/gtest.h>
 #include <random>
 #include <vector>
 
@@ -72,29 +71,14 @@ TEST(LatencyHistogram, PercentilesBracketTheExactValue) {
     }
     std::sort(xs.begin(), xs.end());
     for (const double p : {1.0, 25.0, 50.0, 90.0, 99.0, 99.9, 99.99, 100.0}) {
-        const auto rank = static_cast<std::size_t>(std::ceil(p / 100 * static_cast<double>(xs.size())));
+        const auto rank =
+            static_cast<std::size_t>(std::ceil(p / 100 * static_cast<double>(xs.size())));
         const std::uint64_t exact = xs[std::max<std::size_t>(rank, 1) - 1];
         const std::uint64_t got = h.percentile(p);
         EXPECT_GE(got, exact) << "p" << p;
         EXPECT_LE(got, H::highest(H::bucket_of(exact))) << "p" << p;
     }
     EXPECT_EQ(h.max(), xs.back());
-}
-
-TEST(LatencyHistogram, MergeEqualsRecordingEverything) {
-    H a, b, all;
-    for (std::uint64_t v = 0; v < 5000; v += 7) {
-        (v % 2 == 0 ? a : b).record(v * 13);
-        all.record(v * 13);
-    }
-    a.merge(b);
-    EXPECT_EQ(a.count(), all.count());
-    EXPECT_EQ(a.min(), all.min());
-    EXPECT_EQ(a.max(), all.max());
-    EXPECT_DOUBLE_EQ(a.mean(), all.mean());
-    for (const double p : {10.0, 50.0, 99.0, 99.9}) {
-        EXPECT_EQ(a.percentile(p), all.percentile(p));
-    }
 }
 
 } // namespace

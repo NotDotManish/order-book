@@ -14,11 +14,12 @@
 // (CSV parse errors; for ITCH, unresolved replaces or engine rejects); 2 usage
 // or I/O error.
 
+#include "lob/pipeline.hpp"
+
 #include "book_print.hpp"
 #include "lob/csv_parser.hpp"
 #include "lob/itch_framing.hpp"
 #include "lob/order_mapper.hpp"
-#include "lob/pipeline.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -46,9 +47,10 @@ struct Options {
 };
 
 int usage(const char* argv0) {
-    std::fprintf(stderr,
-                 "usage: %s <file | -> [--format itch|csv] [--symbol SYM] [--capacity N] [--depth N]\n",
-                 argv0);
+    std::fprintf(
+        stderr,
+        "usage: %s <file | -> [--format itch|csv] [--symbol SYM] [--capacity N] [--depth N]\n",
+        argv0);
     return 2;
 }
 
@@ -161,27 +163,31 @@ int main(int argc, char** argv) {
                     emit(parsed.msg);
                 } else if (parsed.kind == CsvLineKind::Error) {
                     ++csv_errors;
-                    std::fprintf(stderr, "line %llu: %.*s\n", static_cast<unsigned long long>(csv_lines),
+                    std::fprintf(stderr, "line %llu: %.*s\n",
+                                 static_cast<unsigned long long>(csv_lines),
                                  static_cast<int>(parsed.error.size()), parsed.error.data());
                 }
             }
         });
     }
-    const double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    const double secs =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 
     using ull = unsigned long long;
     const OrderBook& book = engine.book();
     if (itch_input) {
         std::printf("Pipeline: itch, symbol %s, queue capacity %zu\n",
                     mapper.symbol().empty() ? "(not found)" : mapper.symbol().c_str(), o.capacity);
-        std::printf("  intake      %llu feed messages, %llu for the symbol, %llu unresolved\n", ull(feed_messages),
-                    ull(mapper.symbol_messages), ull(mapper.unresolved));
+        std::printf("  intake      %llu feed messages, %llu for the symbol, %llu unresolved\n",
+                    ull(feed_messages), ull(mapper.symbol_messages), ull(mapper.unresolved));
     } else {
         std::printf("Pipeline: csv, queue capacity %zu\n", o.capacity);
-        std::printf("  intake      %llu lines, %llu parse errors\n", ull(csv_lines), ull(csv_errors));
+        std::printf("  intake      %llu lines, %llu parse errors\n", ull(csv_lines),
+                    ull(csv_errors));
     }
-    std::printf("  matching    %llu messages, %llu trades (%lld shares), %llu rejects\n", ull(stats.messages),
-                ull(sink.trades), static_cast<long long>(sink.trade_shares), ull(sink.rejects));
+    std::printf("  matching    %llu messages, %llu trades (%lld shares), %llu rejects\n",
+                ull(stats.messages), ull(sink.trades), static_cast<long long>(sink.trade_shares),
+                ull(sink.rejects));
     std::printf("  final book  orders %zu, bid levels %zu, ask levels %zu\n", book.order_count(),
                 book.level_count(Side::Buy), book.level_count(Side::Sell));
     if (truncated) {
@@ -189,10 +195,13 @@ int main(int argc, char** argv) {
     }
     apps::print_book(book, o.depth, itch_input ? &apps::dollars : &apps::ticks);
 
-    std::fprintf(stderr, "%llu messages in %.3f s (%.1f M msg/s); queue full %llu time(s), empty %llu time(s)\n",
-                 ull(stats.messages), secs, static_cast<double>(stats.messages) / secs / 1e6,
-                 ull(stats.producer_waits), ull(stats.consumer_waits));
+    std::fprintf(
+        stderr,
+        "%llu messages in %.3f s (%.1f M msg/s); queue full %llu time(s), empty %llu time(s)\n",
+        ull(stats.messages), secs, static_cast<double>(stats.messages) / secs / 1e6,
+        ull(stats.producer_waits), ull(stats.consumer_waits));
 
-    const bool failed = itch_input ? (mapper.unresolved != 0 || sink.rejects != 0 || truncated) : csv_errors != 0;
+    const bool failed =
+        itch_input ? (mapper.unresolved != 0 || sink.rejects != 0 || truncated) : csv_errors != 0;
     return failed ? 1 : 0;
 }

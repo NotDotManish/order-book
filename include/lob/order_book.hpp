@@ -39,7 +39,8 @@ public:
         }
     };
     // begin() is the best price on both sides.
-    using Levels = std::map<Price, PriceLevel, PriceOrder, PoolAllocator<std::pair<const Price, PriceLevel>>>;
+    using Levels =
+        std::map<Price, PriceLevel, PriceOrder, PoolAllocator<std::pair<const Price, PriceLevel>>>;
 
     // Where a resting order lives. Both iterators stay valid until that order
     // (or, for `level`, the whole level) is erased: std::map and std::list are
@@ -102,7 +103,9 @@ public:
     [[nodiscard]] std::size_t level_count(Side side) const noexcept { return levels(side).size(); }
     [[nodiscard]] bool empty() const noexcept { return index_.empty(); }
     // Memory the book's node pool has reserved from the system (its peak footprint).
-    [[nodiscard]] std::size_t pool_bytes_reserved() const noexcept { return arena_->bytes_reserved(); }
+    [[nodiscard]] std::size_t pool_bytes_reserved() const noexcept {
+        return arena_->bytes_reserved();
+    }
 
     // Read-only access to the level maps for invariant checks and tests.
     [[nodiscard]] const Levels& bids() const noexcept { return bids_; }
@@ -114,7 +117,9 @@ public:
 private:
     // Distinct name: a non-const overload of levels() would be picked (then fail access
     // checks) for callers holding a non-const OrderBook.
-    [[nodiscard]] Levels& levels_mut(Side side) noexcept { return side == Side::Buy ? bids_ : asks_; }
+    [[nodiscard]] Levels& levels_mut(Side side) noexcept {
+        return side == Side::Buy ? bids_ : asks_;
+    }
     [[nodiscard]] static BookLevel best_of(const Levels& levels) noexcept;
 
     using Index = std::unordered_map<OrderId, Location, std::hash<OrderId>, std::equal_to<OrderId>,

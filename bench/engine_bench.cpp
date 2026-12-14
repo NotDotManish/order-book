@@ -15,10 +15,9 @@
 //       --benchmark_report_aggregates_only=true \
 //       --benchmark_out=results/raw/engine_bench.json --benchmark_out_format=json
 
+#include "itch_day.hpp"
 #include "lob/matching_engine.hpp"
 #include "lob/replay.hpp"
-
-#include "itch_day.hpp"
 #include "random_order_gen.hpp"
 
 #include <benchmark/benchmark.h>
@@ -105,12 +104,15 @@ void run(benchmark::State& st, const Workload& w) {
     }
     const auto n = static_cast<std::int64_t>(w.timed.size());
     st.SetItemsProcessed(st.iterations() * n);
-    st.counters["ns/msg"] = benchmark::Counter(static_cast<double>(st.iterations() * n),
-                                               benchmark::Counter::kIsRate | benchmark::Counter::kInvert);
+    st.counters["ns/msg"] =
+        benchmark::Counter(static_cast<double>(st.iterations() * n),
+                           benchmark::Counter::kIsRate | benchmark::Counter::kInvert);
 }
 
 // Uniform in [0, n) from raw mt19937_64 output (portable, unlike the std distributions).
-std::uint64_t pick(std::mt19937_64& rng, std::uint64_t n) { return rng() % n; }
+std::uint64_t pick(std::mt19937_64& rng, std::uint64_t n) {
+    return rng() % n;
+}
 
 constexpr Price kMid = 1'000'000;
 constexpr std::size_t kBatch = 100'000;
@@ -143,7 +145,12 @@ void BM_Synthetic_DeepBookAdds(benchmark::State& st) {
     check(st, w, {.trades = 0, .final_orders = kBatch});
     run(st, w);
 }
-BENCHMARK(BM_Synthetic_DeepBookAdds)->ArgName("levels")->Arg(1)->Arg(100)->Arg(10'000)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_Synthetic_DeepBookAdds)
+    ->ArgName("levels")
+    ->Arg(1)
+    ->Arg(100)
+    ->Arg(10'000)
+    ->Unit(benchmark::kMillisecond);
 
 // Cancel all 100k resting orders (1000 levels per side) in random order: O(1)
 // through the ID index, plus erasing each level as it empties.
@@ -174,14 +181,20 @@ void BM_Synthetic_Sweeps(benchmark::State& st) {
         w.setup.push_back(OrderMsg::limit(i + 1, Side::Sell, kMid + 1 + static_cast<Price>(i), 10));
     }
     for (std::size_t i = 0; i < kBatch / sweep; ++i) {
-        w.timed.push_back(OrderMsg::market(kBatch + 1 + i, Side::Buy, static_cast<Qty>(10 * sweep)));
+        w.timed.push_back(
+            OrderMsg::market(kBatch + 1 + i, Side::Buy, static_cast<Qty>(10 * sweep)));
     }
     check(st, w, {.trades = kBatch, .final_orders = 0});
     run(st, w);
     st.counters["trades/s"] = benchmark::Counter(static_cast<double>(st.iterations()) * kBatch,
                                                  benchmark::Counter::kIsRate);
 }
-BENCHMARK(BM_Synthetic_Sweeps)->ArgName("levels_per_order")->Arg(1)->Arg(10)->Arg(100)->Unit(benchmark::kMillisecond);
+BENCHMARK(BM_Synthetic_Sweeps)
+    ->ArgName("levels_per_order")
+    ->Arg(1)
+    ->Arg(10)
+    ->Arg(100)
+    ->Unit(benchmark::kMillisecond);
 
 // The differential test's seeded random stream: shallow book (<= 200 live
 // orders), frequent crosses, 5% market, ~2% invalid (rejected) messages.
@@ -202,7 +215,8 @@ BENCHMARK(BM_Synthetic_RandomMix)->Unit(benchmark::kMillisecond);
 
 bool skip_without_data(benchmark::State& st) {
     if (bench::itch_day() == nullptr) {
-        st.SkipWithMessage("no ITCH file at " + bench::itch_path() + " (run data/fetch_itch_sample.sh AAPL)");
+        st.SkipWithMessage("no ITCH file at " + bench::itch_path() +
+                           " (run data/fetch_itch_sample.sh AAPL)");
         return true;
     }
     return false;
@@ -214,11 +228,13 @@ void BM_Replay_Engine(benchmark::State& st, ReplayMode mode) {
         return;
     }
     const Workload w{{}, bench::itch_day()->stream(mode)};
-    check(st, w, {.trades = mode == ReplayMode::Matching ? std::nullopt : std::optional<std::uint64_t>(0),
-                  .final_orders = 0});
+    check(st, w,
+          {.trades = mode == ReplayMode::Matching ? std::nullopt : std::optional<std::uint64_t>(0),
+           .final_orders = 0});
     run(st, w);
 }
-BENCHMARK_CAPTURE(BM_Replay_Engine, reconstruction, ReplayMode::Reconstruction)->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Replay_Engine, reconstruction, ReplayMode::Reconstruction)
+    ->Unit(benchmark::kMillisecond);
 BENCHMARK_CAPTURE(BM_Replay_Engine, matching, ReplayMode::Matching)->Unit(benchmark::kMillisecond);
 
 // The whole replay layer from in-memory ITCH bytes: decode, filter by symbol,
@@ -232,8 +248,9 @@ void BM_Replay_Full(benchmark::State& st, ReplayMode mode) {
     EventSink null;
     for (auto _ : st) {
         st.PauseTiming();
-        auto r = std::make_unique<Replayer>(mode, null, std::string{},
-                                            ValidationOptions{.conservation = false, .book_check_every = 0});
+        auto r = std::make_unique<Replayer>(
+            mode, null, std::string{},
+            ValidationOptions{.conservation = false, .book_check_every = 0});
         st.ResumeTiming();
         for (const auto& m : frames) {
             r->on_message(m);
@@ -246,10 +263,12 @@ void BM_Replay_Full(benchmark::State& st, ReplayMode mode) {
     }
     const auto n = static_cast<std::int64_t>(frames.size());
     st.SetItemsProcessed(st.iterations() * n);
-    st.counters["ns/msg"] = benchmark::Counter(static_cast<double>(st.iterations() * n),
-                                               benchmark::Counter::kIsRate | benchmark::Counter::kInvert);
+    st.counters["ns/msg"] =
+        benchmark::Counter(static_cast<double>(st.iterations() * n),
+                           benchmark::Counter::kIsRate | benchmark::Counter::kInvert);
 }
-BENCHMARK_CAPTURE(BM_Replay_Full, reconstruction, ReplayMode::Reconstruction)->Unit(benchmark::kMillisecond);
+BENCHMARK_CAPTURE(BM_Replay_Full, reconstruction, ReplayMode::Reconstruction)
+    ->Unit(benchmark::kMillisecond);
 BENCHMARK_CAPTURE(BM_Replay_Full, matching, ReplayMode::Matching)->Unit(benchmark::kMillisecond);
 
 } // namespace

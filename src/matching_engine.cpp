@@ -140,8 +140,7 @@ Qty MatchingEngine::match(const OrderMsg& msg) {
     Qty remaining = msg.qty;
 
     while (remaining > 0) {
-        const BookLevel best =
-            resting_side == Side::Buy ? book_.best_bid() : book_.best_ask();
+        const BookLevel best = resting_side == Side::Buy ? book_.best_bid() : book_.best_ask();
         if (best.empty()) {
             break; // opposite side exhausted
         }

@@ -61,9 +61,8 @@ public:
                     prices.push_back(o.price);
                 }
             }
-            std::sort(prices.begin(), prices.end(), [side](Price a, Price b) {
-                return better(side, a, b);
-            });
+            std::sort(prices.begin(), prices.end(),
+                      [side](Price a, Price b) { return better(side, a, b); });
             auto& out = side == Side::Buy ? s.bids : s.asks;
             for (const Price p : prices) {
                 LevelSnapshot ls{p, 0, {}};

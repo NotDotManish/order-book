@@ -43,13 +43,15 @@ inline const ItchDay* itch_day() {
     static const std::unique_ptr<ItchDay> day = []() -> std::unique_ptr<ItchDay> {
         auto d = std::make_unique<ItchDay>();
         d->path = itch_path();
-        std::unique_ptr<std::FILE, int (*)(std::FILE*)> f(std::fopen(d->path.c_str(), "rb"), &std::fclose);
+        std::unique_ptr<std::FILE, int (*)(std::FILE*)> f(std::fopen(d->path.c_str(), "rb"),
+                                                          &std::fclose);
         if (!f) {
             return nullptr;
         }
         std::vector<std::uint8_t> buf(1 << 16);
         while (const std::size_t n = std::fread(buf.data(), 1, buf.size(), f.get())) {
-            d->bytes.insert(d->bytes.end(), buf.begin(), buf.begin() + static_cast<std::ptrdiff_t>(n));
+            d->bytes.insert(d->bytes.end(), buf.begin(),
+                            buf.begin() + static_cast<std::ptrdiff_t>(n));
         }
         for (std::size_t at = 0; at + 2 <= d->bytes.size();) {
             const std::size_t len = (std::size_t{d->bytes[at]} << 8) | d->bytes[at + 1];

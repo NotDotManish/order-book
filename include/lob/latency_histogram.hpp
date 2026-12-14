@@ -24,8 +24,8 @@ namespace lob {
 
 class LatencyHistogram {
 public:
-    static constexpr unsigned kSubBits = 6;                     // 64 sub-buckets per power of two
-    static constexpr std::uint64_t kLinear = 2u << kSubBits;    // 128 exact buckets
+    static constexpr unsigned kSubBits = 6;                  // 64 sub-buckets per power of two
+    static constexpr std::uint64_t kLinear = 2u << kSubBits; // 128 exact buckets
     static constexpr std::size_t kBuckets = kLinear + (64 - kSubBits - 1) * (1u << kSubBits);
 
     static constexpr std::size_t bucket_of(std::uint64_t v) noexcept {
@@ -34,7 +34,7 @@ public:
         }
         const unsigned msb = 63u - static_cast<unsigned>(std::countl_zero(v)); // >= 7
         const unsigned shift = msb - kSubBits;                                 // >= 1
-        const std::uint64_t sub = (v >> shift) - (1u << kSubBits);            // 0..63
+        const std::uint64_t sub = (v >> shift) - (1u << kSubBits);             // 0..63
         return static_cast<std::size_t>(kLinear + (shift - 1) * (1u << kSubBits) + sub);
     }
     // Smallest and largest value that land in bucket `b`.
@@ -60,16 +60,6 @@ public:
         sum_ += v;
         min_ = std::min(min_, v);
         max_ = std::max(max_, v);
-    }
-
-    void merge(const LatencyHistogram& o) noexcept {
-        for (std::size_t i = 0; i < kBuckets; ++i) {
-            counts_[i] += o.counts_[i];
-        }
-        count_ += o.count_;
-        sum_ += o.sum_;
-        min_ = std::min(min_, o.min_);
-        max_ = std::max(max_, o.max_);
     }
 
     // Value at percentile p in [0, 100]: the highest value of the bucket holding

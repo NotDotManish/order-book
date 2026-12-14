@@ -1,12 +1,10 @@
-#include "lob/replay.hpp"
-
 #include "book_snapshot.hpp"
+#include "lob/replay.hpp"
 #include "recording_sink.hpp"
-
-#include <gtest/gtest.h>
 
 #include <cstdio>
 #include <cstring>
+#include <gtest/gtest.h>
 #include <memory>
 #include <string>
 #include <vector>
@@ -29,8 +27,8 @@ void replay_fixture(Replayer& r) {
 }
 
 const BookSnapshot kFinalTestBook{
-    {{999'900, 150, {{2, 150}}}},     // bid: ref 2, 150 @ 99.99
-    {{1'000'200, 40, {{7, 40}}}},     // ask: ref 7,  40 @ 100.02
+    {{999'900, 150, {{2, 150}}}}, // bid: ref 2, 150 @ 99.99
+    {{1'000'200, 40, {{7, 40}}}}, // ask: ref 7,  40 @ 100.02
 };
 
 TEST(Replay, ReconstructionModeOnFixture) {
@@ -40,7 +38,8 @@ TEST(Replay, ReconstructionModeOnFixture) {
     const ReplayStats& s = r.stats();
     EXPECT_EQ(r.locate(), 1u);
     EXPECT_EQ(s.messages, 30u);
-    EXPECT_EQ(s.symbol_messages, 21u); // everything with locate 1 (27 in the TEST extract minus 6 S events)
+    EXPECT_EQ(s.symbol_messages,
+              21u); // everything with locate 1 (27 in the TEST extract minus 6 S events)
     EXPECT_EQ(s.engine_messages, 13u);
     EXPECT_EQ(s.engine_rejects, 0u);
     EXPECT_EQ(s.engine_trades, 0u); // the engine never decides a trade in this mode
@@ -65,7 +64,8 @@ TEST(Replay, MatchingModeOnFixtureReproducesEveryExecution) {
 
     // The engine's trades are the feed's executions, with synthetic aggressors.
     ASSERT_EQ(rec.trades.size(), 4u);
-    EXPECT_EQ(rec.trades[0], (Trade{kAggressorIdBit | 1001, 3, 1'000'200, 50, rec.trades[0].ts, Side::Buy}));
+    EXPECT_EQ(rec.trades[0],
+              (Trade{kAggressorIdBit | 1001, 3, 1'000'200, 50, rec.trades[0].ts, Side::Buy}));
     EXPECT_EQ(rec.trades[1].resting_id, 1u);
     EXPECT_EQ(rec.trades[1].aggressor_side, Side::Sell); // a bid was hit
     EXPECT_EQ(rec.trades[1].price, 1'000'000);           // display price, not the C price
@@ -149,8 +149,8 @@ TEST_F(MatchingExceptions, NotFirstInQueueIsAppliedDirectly) {
     exec(2, 30, 1); // 2 is behind 1 at the best price
     EXPECT_EQ(r.stats().exc_not_front, 1u);
     EXPECT_EQ(r.stats().matched, 0u);
-    EXPECT_TRUE(rec.trades.empty());                   // the engine was not asked to match
-    EXPECT_EQ(r.book().find(2)->handle->qty, 70);      // but the book followed the feed
+    EXPECT_TRUE(rec.trades.empty());              // the engine was not asked to match
+    EXPECT_EQ(r.book().find(2)->handle->qty, 70); // but the book followed the feed
     EXPECT_EQ(r.book().find(1)->handle->qty, 100);
     ASSERT_EQ(r.stats().issues.size(), 1u);
     EXPECT_EQ(r.stats().issues[0].ref, 2u);

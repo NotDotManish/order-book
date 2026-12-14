@@ -58,6 +58,9 @@ cmake --preset release && cmake --build --preset release && ctest --preset relea
 | `profile` | release flags plus debug symbols, for Instruments or perf |
 | `python` | release plus the pybind11 module, built against `.venv` |
 
+Code style is `.clang-format` (LLVM-based, 100 columns); format everything with
+`git ls-files '*.cpp' '*.hpp' | xargs clang-format -i`. Builds are warning-free under `-Wall -Wextra -Wpedantic` in every preset.
+
 ### Tests
 
 `ctest` runs about 240 tests:

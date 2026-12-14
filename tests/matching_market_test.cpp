@@ -1,7 +1,6 @@
 #include "recording_sink.hpp"
 
 #include <gtest/gtest.h>
-
 #include <vector>
 
 namespace lob {

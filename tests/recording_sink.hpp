@@ -91,9 +91,15 @@ struct EngineFixture {
 };
 
 // --- gtest printers (found by ADL) ---
-inline void PrintTo(Side s, std::ostream* os) { *os << to_string(s); }
-inline void PrintTo(RejectReason r, std::ostream* os) { *os << to_string(r); }
-inline void PrintTo(CancelReason r, std::ostream* os) { *os << to_string(r); }
+inline void PrintTo(Side s, std::ostream* os) {
+    *os << to_string(s);
+}
+inline void PrintTo(RejectReason r, std::ostream* os) {
+    *os << to_string(r);
+}
+inline void PrintTo(CancelReason r, std::ostream* os) {
+    *os << to_string(r);
+}
 inline void PrintTo(const BookLevel& l, std::ostream* os) {
     if (l.empty()) {
         *os << "{empty}";

@@ -54,16 +54,16 @@ TEST(CsvParser, SkippedLines) {
 }
 
 TEST(CsvParser, Errors) {
-    expect_kind("X,1,B,100,5", CsvLineKind::Error);       // unknown type
-    expect_kind("L,,B,100,5", CsvLineKind::Error);        // missing id
-    expect_kind("L,-1,B,100,5", CsvLineKind::Error);      // negative id
-    expect_kind("L,1,Q,100,5", CsvLineKind::Error);       // bad side
-    expect_kind("L,1,B,,5", CsvLineKind::Error);          // limit without price
-    expect_kind("L,1,B,12abc,5", CsvLineKind::Error);     // trailing junk
-    expect_kind("L,1,B,100", CsvLineKind::Error);         // missing qty
-    expect_kind("L,1,B,100,5,1,2", CsvLineKind::Error);   // too many fields
-    expect_kind("L,1,B,100,5,x", CsvLineKind::Error);     // bad timestamp
-    expect_kind("C", CsvLineKind::Error);                 // cancel without id
+    expect_kind("X,1,B,100,5", CsvLineKind::Error);                  // unknown type
+    expect_kind("L,,B,100,5", CsvLineKind::Error);                   // missing id
+    expect_kind("L,-1,B,100,5", CsvLineKind::Error);                 // negative id
+    expect_kind("L,1,Q,100,5", CsvLineKind::Error);                  // bad side
+    expect_kind("L,1,B,,5", CsvLineKind::Error);                     // limit without price
+    expect_kind("L,1,B,12abc,5", CsvLineKind::Error);                // trailing junk
+    expect_kind("L,1,B,100", CsvLineKind::Error);                    // missing qty
+    expect_kind("L,1,B,100,5,1,2", CsvLineKind::Error);              // too many fields
+    expect_kind("L,1,B,100,5,x", CsvLineKind::Error);                // bad timestamp
+    expect_kind("C", CsvLineKind::Error);                            // cancel without id
     expect_kind("L,99999999999999999999,B,1,1", CsvLineKind::Error); // id overflow
     EXPECT_FALSE(parse_csv_order("X,1").error.empty());
 }

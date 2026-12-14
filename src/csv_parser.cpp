@@ -72,7 +72,9 @@ std::optional<Side> parse_side(std::string_view s) noexcept {
     return std::nullopt;
 }
 
-CsvLine error(std::string_view why) noexcept { return {CsvLineKind::Error, {}, why}; }
+CsvLine error(std::string_view why) noexcept {
+    return {CsvLineKind::Error, {}, why};
+}
 
 } // namespace
 

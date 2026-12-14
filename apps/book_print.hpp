@@ -18,7 +18,9 @@ inline std::string dollars(Price p) {
     return buf;
 }
 
-inline std::string ticks(Price p) { return std::to_string(p); }
+inline std::string ticks(Price p) {
+    return std::to_string(p);
+}
 
 // Top `n` levels per side, side by side.
 inline void print_book(const OrderBook& book, std::size_t n, std::string (*price)(Price)) {

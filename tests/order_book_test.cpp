@@ -1,9 +1,7 @@
 #include "lob/order_book.hpp"
-
 #include "recording_sink.hpp" // PrintTo overloads
 
 #include <gtest/gtest.h>
-
 #include <iterator>
 #include <vector>
 

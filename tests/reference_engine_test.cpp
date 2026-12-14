@@ -1,13 +1,11 @@
-#include "reference_engine.hpp"
-
 #include "book_snapshot.hpp"
 #include "lob/csv_parser.hpp"
 #include "lob/matching_engine.hpp"
 #include "recording_sink.hpp"
-
-#include <gtest/gtest.h>
+#include "reference_engine.hpp"
 
 #include <fstream>
+#include <gtest/gtest.h>
 #include <string>
 #include <vector>
 
@@ -68,8 +66,7 @@ TEST_F(Reference, CancelAndRejects) {
     setup({M::limit(1, Side::Buy, 100, 5), M::limit(2, Side::Buy, 100, 5)});
     ref.process(M::cancel(1));
     EXPECT_EQ(rec.seq, "ACB");
-    EXPECT_EQ(ref.snapshot().bids,
-              (std::vector<LevelSnapshot>{{100, 5, {{2, 5}}}}));
+    EXPECT_EQ(ref.snapshot().bids, (std::vector<LevelSnapshot>{{100, 5, {{2, 5}}}}));
     rec.clear();
     ref.process(M::cancel(1));
     ref.process(M::limit(2, Side::Sell, 100, 1));

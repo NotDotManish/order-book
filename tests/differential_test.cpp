@@ -13,12 +13,11 @@
 #include "recording_sink.hpp"
 #include "reference_engine.hpp"
 
-#include <gtest/gtest.h>
-
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <gtest/gtest.h>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -42,9 +41,12 @@ std::vector<Profile> profiles() {
     v.push_back({.name = "balanced"});
     v.push_back({.name = "narrow_aggressive", .pct_limit = 55, .pct_market = 15, .half_band = 3});
     v.push_back({.name = "cancel_heavy", .pct_limit = 45, .pct_market = 2, .max_live = 60});
-    v.push_back({.name = "wide_deep", .pct_limit = 70, .pct_market = 3, .half_band = 50,
-                 .max_live = 400});
-    v.push_back({.name = "sweeps", .pct_limit = 60, .pct_market = 10, .large_qty_max = 2000,
+    v.push_back(
+        {.name = "wide_deep", .pct_limit = 70, .pct_market = 3, .half_band = 50, .max_live = 400});
+    v.push_back({.name = "sweeps",
+                 .pct_limit = 60,
+                 .pct_market = 10,
+                 .large_qty_max = 2000,
                  .pct_large = 25});
     v.push_back({.name = "invalid_heavy", .pct_invalid = 25});
     v.push_back({.name = "reduce_heavy", .pct_limit = 50, .pct_market = 5, .pct_reduce = 25});
@@ -136,21 +138,22 @@ TEST_P(Differential, EngineMatchesReferenceAfterEveryMessage) {
     EXPECT_GE(st.max_levels, 3u);
     EXPECT_GE(st.max_queue, 2u);
 
-    std::printf("    [%s seed=%llu] msgs=%llu trades=%llu cancels=%llu rejects=%llu "
-                "max_orders=%zu max_levels/side=%zu max_queue=%zu\n",
-                profile.name.c_str(), static_cast<unsigned long long>(seed),
-                static_cast<unsigned long long>(st.messages),
-                static_cast<unsigned long long>(st.trades),
-                static_cast<unsigned long long>(st.cancels),
-                static_cast<unsigned long long>(st.rejects), st.max_orders, st.max_levels,
-                st.max_queue);
+    std::printf(
+        "    [%s seed=%llu] msgs=%llu trades=%llu cancels=%llu rejects=%llu "
+        "max_orders=%zu max_levels/side=%zu max_queue=%zu\n",
+        profile.name.c_str(), static_cast<unsigned long long>(seed),
+        static_cast<unsigned long long>(st.messages), static_cast<unsigned long long>(st.trades),
+        static_cast<unsigned long long>(st.cancels), static_cast<unsigned long long>(st.rejects),
+        st.max_orders, st.max_levels, st.max_queue);
 }
 
-INSTANTIATE_TEST_SUITE_P(
-    Seeds, Differential, ::testing::Combine(::testing::ValuesIn(profiles()), ::testing::ValuesIn(kSeeds)),
-    [](const auto& info) {
-        return std::get<0>(info.param).name + "_seed" + std::to_string(std::get<1>(info.param));
-    });
+INSTANTIATE_TEST_SUITE_P(Seeds, Differential,
+                         ::testing::Combine(::testing::ValuesIn(profiles()),
+                                            ::testing::ValuesIn(kSeeds)),
+                         [](const auto& info) {
+                             return std::get<0>(info.param).name + "_seed" +
+                                    std::to_string(std::get<1>(info.param));
+                         });
 
 TEST(RandomOrderGen, SameSeedSameStream) {
     RandomOrderGen a({.name = "x"}, 7), b({.name = "x"}, 7), c({.name = "x"}, 8);
@@ -170,9 +173,9 @@ TEST(RandomOrderGen, StreamIsPinnedAcrossPlatforms) {
     std::uint64_t h = 1469598103934665603ULL; // FNV-1a over the first 1000 messages
     for (int i = 0; i < 1000; ++i) {
         const OrderMsg m = g.next();
-        for (const std::int64_t v : {static_cast<std::int64_t>(m.id), m.price, m.qty, m.ts,
-                                     static_cast<std::int64_t>(m.side),
-                                     static_cast<std::int64_t>(m.type)}) {
+        for (const std::int64_t v :
+             {static_cast<std::int64_t>(m.id), m.price, m.qty, m.ts,
+              static_cast<std::int64_t>(m.side), static_cast<std::int64_t>(m.type)}) {
             h = (h ^ static_cast<std::uint64_t>(v)) * 1099511628211ULL;
         }
     }

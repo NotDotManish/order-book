@@ -1,7 +1,6 @@
 #include "recording_sink.hpp"
 
 #include <gtest/gtest.h>
-
 #include <vector>
 
 namespace lob {
@@ -68,9 +67,11 @@ TEST_F(Cancel, CancelledOrderNoLongerMatches) {
 
 TEST_F(Cancel, UnknownIdRejectsForEveryNonRestingCase) {
     setup({
-        M::limit(1, Side::Sell, 100, 5), M::limit(2, Side::Buy, 100, 5), // both fully traded
-        M::limit(3, Side::Buy, 90, 5), M::cancel(3),                      // already cancelled
-        M::market(4, Side::Buy, 1),                                       // market: never rests
+        M::limit(1, Side::Sell, 100, 5),
+        M::limit(2, Side::Buy, 100, 5), // both fully traded
+        M::limit(3, Side::Buy, 90, 5),
+        M::cancel(3),               // already cancelled
+        M::market(4, Side::Buy, 1), // market: never rests
     });
     for (const OrderId id : {99, 1, 2, 3, 4}) {
         send(M::cancel(id));

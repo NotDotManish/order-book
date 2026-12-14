@@ -1,8 +1,7 @@
 #include "lob/itch_framing.hpp"
 
-#include <gtest/gtest.h>
-
 #include <cstdio>
+#include <gtest/gtest.h>
 #include <map>
 #include <memory>
 #include <string>
@@ -57,14 +56,27 @@ TEST(ItchFraming, ReadsFixtureMessageByMessage) {
     EXPECT_EQ(st, FrameReader::Status::End);
     EXPECT_EQ(r.messages_read(), 30u);
     EXPECT_EQ(r.bytes_read(), 915u); // whole file consumed
-    EXPECT_EQ(counts, (std::map<char, int>{{'A', 5}, {'B', 1}, {'C', 1}, {'D', 1}, {'E', 4},
-                                           {'F', 1}, {'H', 3}, {'I', 1}, {'P', 1}, {'Q', 1},
-                                           {'R', 2}, {'S', 6}, {'U', 1}, {'X', 1}, {'Y', 1}}));
+    EXPECT_EQ(counts, (std::map<char, int>{{'A', 5},
+                                           {'B', 1},
+                                           {'C', 1},
+                                           {'D', 1},
+                                           {'E', 4},
+                                           {'F', 1},
+                                           {'H', 3},
+                                           {'I', 1},
+                                           {'P', 1},
+                                           {'Q', 1},
+                                           {'R', 2},
+                                           {'S', 6},
+                                           {'U', 1},
+                                           {'X', 1},
+                                           {'Y', 1}}));
 
     // First message: start-of-messages system event at 03:05:00, locate 0.
     EXPECT_EQ(headers.front().type, 'S');
     EXPECT_EQ(headers.front().locate, 0u);
-    EXPECT_EQ(headers.front().timestamp_ns, 3ull * 3600 * 1'000'000'000 + 5ull * 60 * 1'000'000'000);
+    EXPECT_EQ(headers.front().timestamp_ns,
+              3ull * 3600 * 1'000'000'000 + 5ull * 60 * 1'000'000'000);
     // Timestamps never go backwards in this fixture.
     for (std::size_t i = 1; i < headers.size(); ++i) {
         EXPECT_GE(headers[i].timestamp_ns, headers[i - 1].timestamp_ns);
@@ -112,9 +124,20 @@ TEST(ItchFraming, MessageLargerThanInitialBufferRefillsCorrectly) {
     // multiple of 14, so frames straddle every refill boundary.
     std::vector<std::uint8_t> bytes;
     for (int i = 0; i < 2000; ++i) {
-        const std::uint8_t m[14] = {0x00, 0x0C, 'S', 0, 0, 0, 0, 0, 0, 0, 0,
+        const std::uint8_t m[14] = {0x00,
+                                    0x0C,
+                                    'S',
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                    0,
+                                    0,
                                     static_cast<std::uint8_t>(i >> 8),
-                                    static_cast<std::uint8_t>(i & 0xFF), 'O'};
+                                    static_cast<std::uint8_t>(i & 0xFF),
+                                    'O'};
         bytes.insert(bytes.end(), m, m + 14);
     }
     File f = file_with(bytes);

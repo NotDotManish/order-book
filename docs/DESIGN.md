@@ -859,3 +859,18 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
 - **Design decisions as one-line bullets with deep links** into DESIGN.md (a script generated the GitHub anchors).
 - **Limitations separated from "what I'd add next",** including what a production engine would need that this one deliberately doesn't have (multi-symbol routing, amend, self-trade prevention, gateway, persistence).
 - **Checked mechanically:** all 39 relative links in the README and docs resolve (files and anchors), and there are no dates.
+
+### M6.2 Formatting, dead code, naming, warnings
+
+**Chosen.**
+- **clang-format 23 over all 62 C++ files** with the repo's `.clang-format` (LLVM-based, 100 columns, 4-space indent, regrouped includes). 47 files changed, layout only.
+  - All five presets rebuild warning-free and pass every test, which also shows that every header includes what it uses: regrouping reorders includes, and nothing broke.
+  - An earlier `--dry-run` check had reported nothing to change; the check itself was wrong. Diffing clang-format's output against each file found the real count.
+- **Dead code:** a script counted references to every function, type and constant declared in the library, and separately listed public API used only by tests.
+  - The one genuinely dead piece, `LatencyHistogram::merge` (no harness merges histograms), was removed with its test.
+  - Kept deliberately: `OrderBook::pool_bytes_reserved` and `OrderMapper::live_orders`, diagnostics used to measure documented results (the pool's 4.5 MiB footprint, the mapper's 42,774-order peak).
+  - An AST scan of the Python code found no unused imports or functions; the scan was first checked to catch a planted unused import.
+- **Naming:**
+  - Scans for camelCase functions, non-PascalCase types and non-`k` constants found two test constants (`S1`, `S2` → `kQuote1`, `kQuote2`).
+  - Private class members already use a trailing underscore; fields of small nested structs don't, by convention.
+- **Warnings:** zero under the project's `-Wall -Wextra -Wpedantic` in debug, release, asan, tsan and python. A one-off full build with `-Wshadow` also reported zero in the project's own code. It wasn't added to the permanent flags, which stay as specified.

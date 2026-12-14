@@ -54,8 +54,9 @@ namespace lob {
 
 class NodeArena {
 public:
-    static constexpr std::size_t kGranule = 16;    // block sizes are multiples of this, and so is alignment
-    static constexpr std::size_t kMaxBlock = 512;  // larger requests are not pooled
+    static constexpr std::size_t kGranule =
+        16; // block sizes are multiples of this, and so is alignment
+    static constexpr std::size_t kMaxBlock = 512; // larger requests are not pooled
     static constexpr std::size_t kChunkBytes = 64 * 1024;
 
     NodeArena() = default;
@@ -91,7 +92,9 @@ public:
     }
 
     // Bytes obtained from the system so far (never shrinks).
-    [[nodiscard]] std::size_t bytes_reserved() const noexcept { return chunks_.size() * kChunkBytes; }
+    [[nodiscard]] std::size_t bytes_reserved() const noexcept {
+        return chunks_.size() * kChunkBytes;
+    }
 
     [[nodiscard]] static constexpr std::size_t block_size(std::size_t bytes) noexcept {
         return (bytes + kGranule - 1) / kGranule * kGranule;
@@ -107,7 +110,9 @@ private:
         std::byte* end = nullptr;
     };
 
-    static constexpr std::size_t class_of(std::size_t bytes) noexcept { return (bytes - 1) / kGranule; }
+    static constexpr std::size_t class_of(std::size_t bytes) noexcept {
+        return (bytes - 1) / kGranule;
+    }
     void* refill(Pool& p, std::size_t block); // new chunk, then allocate from it
 
     std::array<Pool, kMaxBlock / kGranule> pools_{};
@@ -126,7 +131,8 @@ public:
     PoolAllocator() noexcept = default; // no arena: plain operator new/delete
     explicit PoolAllocator(NodeArena* arena) noexcept : arena_(arena) {}
     template <class U>
-    PoolAllocator(const PoolAllocator<U>& other) noexcept : arena_(other.arena()) {} // NOLINT: rebind
+    PoolAllocator(const PoolAllocator<U>& other) noexcept
+        : arena_(other.arena()) {} // NOLINT: rebind
 
     [[nodiscard]] T* allocate(std::size_t n) {
         if (pooled(n)) {
@@ -150,8 +156,11 @@ public:
     }
 
 private:
-    static constexpr bool kPoolable = sizeof(T) <= NodeArena::kMaxBlock && alignof(T) <= NodeArena::kGranule;
-    [[nodiscard]] bool pooled(std::size_t n) const noexcept { return kPoolable && n == 1 && arena_ != nullptr; }
+    static constexpr bool kPoolable =
+        sizeof(T) <= NodeArena::kMaxBlock && alignof(T) <= NodeArena::kGranule;
+    [[nodiscard]] bool pooled(std::size_t n) const noexcept {
+        return kPoolable && n == 1 && arena_ != nullptr;
+    }
 
     NodeArena* arena_ = nullptr;
 };
