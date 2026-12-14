@@ -1,6 +1,6 @@
 # Benchmarks
 
-Progress: M4.1 single-threaded throughput baseline ✓ · M4.2 latency percentiles ✓ · M4.6 pipeline vs single-threaded · M4.8 before/after optimisation
+Progress: M4.1 single-threaded throughput baseline ✓ · M4.2 latency percentiles ✓ · M4.6 pipeline vs single-threaded ✓ · M4.8 before/after optimisation
 
 ## Setup
 
@@ -75,3 +75,52 @@ What the numbers say:
 - **p99.9 and beyond are noisy and not about the matching logic.** p99.99 moves between 1.4 and 4.5 µs between identical runs. Candidates: a heap allocation that has to get fresh memory, an `unordered_map` rehash (it rehashes every resting order at once when the index grows past its load factor), and OS interrupts. The M4.7 profile should tell these apart.
 - **Max (0.2–16 ms across runs) is the OS, not the engine**: a thread pre-empted mid-message. It is printed by the tool but not reported as a result.
 - **The random mix has a lower p50 but a fatter tail** than the real day: its book is tiny (≤ 200 orders, so everything is in cache), but 0.4 trades per message and frequent multi-level crosses make the slow cases slower.
+
+## M4.6 Pipeline vs single-threaded
+
+`bench/pipeline_bench.cpp` (Google Benchmark, wall time, median of 5) and `latency_bench --section queue`. Both threads ask for performance cores (QoS user-interactive; a hint, not pinning). The AAPL day is held in memory, so no disk I/O is timed.
+
+### Throughput
+
+| Configuration | Time for the day | ns / message | Throughput | CV |
+|---|---:|---:|---:|---:|
+| **End to end, single thread** (decode + map + match) | 235 ms | 141 | 7.1 M ITCH msg/s | 0.5% |
+| **End to end, pipeline**, queue 64 / 1k / 4k / 64k | 201–213 ms | 121–128 | 7.8–8.3 M ITCH msg/s | 1–15% |
+| Pre-mapped messages, single thread (match only) | 165 ms | 93 | 10.8 M msg/s | 0.7% |
+| Pre-mapped messages, pipeline, queue 64 / 4k | 203–220 ms | 114–124 | 8.1–8.7 M msg/s | 7–14% |
+
+End-to-end rows count ITCH messages (1,668,782); pre-mapped rows count engine messages (1,779,560).
+
+- **The pipeline is 1.10–1.17× faster end to end.** That is about the ceiling: matching is ~93 ns of the ~141 ns per message, so moving decode and map to another thread can at best reach the matching-only time (Amdahl). The queue was full on ~45–50% of pushes: the matching thread is the bottleneck, and the intake waits.
+- **The handoff itself costs the matching thread ~20–30 ns per message.** With pre-mapped messages (intake does nothing but push) the pipeline is *slower* than calling the engine directly: 114–124 ns against 93. Popping means pulling each message's cache line from the other core, and with the queue full on ~75% of pushes, the producer keeps re-reading the consumer's `head_` line, so that line likely moves between the cores on almost every pop. That is a hypothesis for the M4.7 profile; batching the `head_` update is the standard fix.
+- **Single-threaded end to end is 141 ns here against 118 ns through `Replayer` (M4.1).** The book-free `OrderMapper` keeps its own hash index of live orders, so most messages pay an extra hash operation: the price of not sharing the book across threads.
+- **Capacity hardly changes throughput.** With a producer faster than the consumer, the queue is always full whatever its size. The two-thread rows also vary more between runs (CV up to 15%) than the single-thread ones, because thread placement varies.
+
+### Queue latency: push → processed
+
+Each message is stamped when the intake thread emits it; the matching thread records push → pop (the handoff plus any time queued) and push → processed. Pre-mapped AAPL stream, so the intake does only stamping and pushing. Clock resolution 42 ns. Two typical runs:
+
+| Load | Queue | push→pop p50 | p99 | p99.9 | push→processed p50 | p99 |
+|---|---:|---:|---:|---:|---:|---:|
+| paced 1 M msg/s (~13% load) | 4096 | 125 ns | 5–16 µs | 0.4–1.2 ms | 209 ns | 5–17 µs |
+| paced 5 M msg/s (~65% load) | 4096 | 83 ns | 22–25 µs | 124–170 µs | 167 ns | 22–25 µs |
+| paced 8 M msg/s (over capacity) | 4096 | 520 µs | 650–680 µs | 0.74–0.77 ms | 520–532 µs | 650–680 µs |
+| saturated | 64 | 8.1 µs | 10.6–11.5 µs | 18–26 µs | 8.1 µs | 10.8–11.6 µs |
+| saturated | 4096 | 516 µs | 647 µs | 745–754 µs | 516 µs | 647 µs |
+| saturated | 65536 | 8.3–8.4 ms | 9.3–9.8 ms | 9.3–9.9 ms | 8.3–8.4 ms | 9.3–9.8 ms |
+
+- **An idle handoff is ~83–125 ns** (2–3 clock ticks) from push to pop, and ~170–210 ns to processed: one cross-core cache-line transfer for the slot, one for the tail index, and the message itself.
+- **Saturated, latency is Little's law:** waiting time = queue depth × service time. At ~126 ns per message on the pipeline's matching thread: 64 → 8.1 µs, 4096 → 516 µs, 65536 → 8.3 ms, exactly as measured. A bigger queue buys burst absorption, not throughput, and costs latency once it fills. For latency the queue should be as small as the bursts allow.
+- **The pipeline's consumer saturates at ~7.7–7.8 M msg/s** with this back-off, so the 8 M/s paced run overloads it and behaves like the saturated case.
+- **Tails at low load come from the back-off policy, not the queue.** At 1 M msg/s the consumer is idle most of the time, gets past its 64 spins and calls `sched_yield`; a message arriving then waits for the OS round-trip. Experiment, with pure spinning instead (two runs):
+
+| Load (queue 4096) | Back-off | push→pop p50 | p99 | p99.9 | Achieved |
+|---|---|---:|---:|---:|---:|
+| paced 1 M msg/s | spin 64, then yield (default) | 125 ns | 5–16 µs | 0.4–1.2 ms | 1.00 M/s |
+| paced 1 M msg/s | spin only | 83 ns | 209–251 ns | 24–25 µs | 1.00 M/s |
+| paced 5 M msg/s | spin only | 83 ns | 9–11 µs | 164–184 µs | 5.00 M/s |
+| paced 8 M msg/s | spin only | 251 ns | 170–190 µs | 217–274 µs | 7.99 M/s |
+
+Pure spinning cuts the low-load p99 from microseconds to ~230 ns and lets the consumer sustain 8 M msg/s, at the cost of a core at 100% even when idle. The default stays spin-then-yield; the choice is recorded in DESIGN.md.
+
+- **One run in three was disturbed:** at 5 M msg/s (well within capacity) the queue was full 66% of the time and p50 was 557 µs, as if the matching thread ran much slower for that whole run (likely placed on an efficiency core; QoS is only a hint on macOS). It shows how a slower consumer turns directly into queueing delay. Excluded from the table above.

@@ -627,3 +627,23 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
 - **Matching on a new thread and intake on the caller.** Equivalent; keeping the engine on the caller means its sink callbacks run where the caller expects, with no extra synchronisation.
 - **Condition variable instead of spinning.** Sleeping costs microseconds to wake up, which is longer than processing a message. Spin-then-yield keeps latency low and still cedes the core under a long stall.
 - **Blocking `push`/`pop` inside the queue.** Keeping the queue `try_*` only means the waiting policy lives in one place, the pipeline, and the queue stays wait-free.
+
+### M4.6 Pipeline vs single-threaded, and queue latency
+
+**Chosen.**
+- **Comparable work on both sides.** Single-threaded and pipeline runs do exactly the same work: decode, `OrderMapper`, `process`, on the AAPL day held in memory. The pipeline only moves decode and map to the intake thread. A second pair (pre-mapped messages, one thread vs two) isolates the cost of the queue itself.
+- **Wall time** (`UseRealTime`): the main thread's CPU time would hide the intake thread's work.
+- **`run_spsc<T>(capacity, produce, consume)` extracted from `run_pipeline`.** The latency harness sends a `{OrderMsg, push_time}` struct through exactly the same thread, back-off and shutdown code, and `run_pipeline` is now a three-line wrapper. The existing pipeline tests cover the core.
+- **Paced and saturated latency.** Saturated runs alone would only measure queue depth (Little's law); paced runs show the handoff cost and how delay grows with load. The producer spins to fixed deadlines (`start + k·period`), so a late message does not shift the schedule.
+- **Cross-core timestamps.** `steady_clock` is one system-wide counter, and the push happens-before the pop (release/acquire), so `pop − push` is never negative.
+
+**Findings that drive later choices.**
+- **The pipeline gains 1.10–1.17×** because matching is the bottleneck (Amdahl). It cannot be faster than matching alone.
+- **The handoff costs the consumer ~20–30 ns per message** when the queue stays full. The suspected cause is the producer re-reading the consumer's `head_` while waiting, so that line moves between cores on almost every pop. Candidate fix: publish `head_` in batches, or have the producer wait for a batch of free slots before re-reading. Left for the profile (M4.7) to confirm.
+- **Back-off policy: kept spin-then-yield, with the trade-off measured.** Pure spinning cuts the low-load handoff p99 from 5–16 µs to ~230 ns, and lets the consumer keep up with 8M msg/s instead of 7.7–7.8M. The cost is a core at 100% even when idle. Real matching engines usually busy-poll a dedicated, isolated core; a laptop app that may run alongside other work should not. The spin budget is a single constant (`Backoff::kSpins`); making it a runtime option is a small change if wanted.
+- **Queue size: small for latency.** Once full, every message waits capacity × service time (4096 × 126 ns ≈ 0.5 ms). The default 4096 suits throughput runs. A latency-sensitive deployment wants the smallest queue that absorbs normal bursts, with back-pressure beyond that.
+
+**Alternatives.**
+- **Time `apps/pipeline` from the shell.** Includes file I/O and process start-up; fine as a sanity check (0.22 s on AAPL), not as a measurement.
+- **Measure latency only saturated.** That reports queue depth, not the queue.
+- **Stamp in the engine's `ts` field.** No new type would be needed, but it would change engine input; a wrapper struct through the generic core keeps the engine's input untouched.

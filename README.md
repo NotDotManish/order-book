@@ -102,7 +102,8 @@ The exit status is 0 only if there are no violations.
 ```sh
 ./build/release/bench/engine_bench                        # all; Replay/* needs data/raw/itch/AAPL.itch
 ./build/release/bench/engine_bench --benchmark_filter=Synthetic
-./build/release/bench/latency_bench                       # per-message p50/p99/p99.9 (Release only)
+./build/release/bench/latency_bench                       # per-message and queue latency (Release only)
+./build/release/bench/pipeline_bench                      # pipeline vs single-threaded throughput
 ```
 
 Pass `-DLOB_BUILD_BENCHMARKS=OFF` to skip fetching Google Benchmark (it is already off in the asan/tsan presets).
@@ -128,8 +129,11 @@ Single-threaded baseline, Apple M2, Release, Nasdaq ITCH sample day for AAPL (1.
 |---|---:|---:|---:|---:|
 | Engine, reconstruction stream | 10.7M msg/s | 83 ns | 209–251 ns | 335–503 ns |
 | Engine, matching stream | 10.6M msg/s | 83 ns | 251 ns | 543–583 ns |
+| End to end (decode + map + match), single thread | 7.1M ITCH msg/s | | | |
+| End to end, two-thread pipeline | 7.8–8.3M ITCH msg/s | | | |
+| Queue handoff, push → pop, paced 1M msg/s | | 125 ns | 5–16 µs | 0.4–1.2 ms |
 
-Synthetic stress, method and caveats: [docs/BENCHMARKS.md](docs/BENCHMARKS.md). The two-thread pipeline and the before/after optimisation table land later in M4.
+The pipeline is 1.10–1.17× faster end to end (matching is the bottleneck); the queue handoff itself costs ~100 ns, and saturated queueing delay follows Little's law. Low-load latency tails come from the back-off policy (spin, then yield): with pure spinning the handoff p99 drops to ~230 ns. Synthetic stress, method and caveats: [docs/BENCHMARKS.md](docs/BENCHMARKS.md). The before/after optimisation table lands later in M4.
 
 ## Backtest results
 
