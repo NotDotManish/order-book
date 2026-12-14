@@ -1,0 +1,31 @@
+Replay: TEST, mode reconstruction
+  messages            30 total, 21 for the symbol, 0 malformed
+  by type             ADD=5 EXECUTED=3 EXECUTED_WITH_PRICE=1 CANCEL=1 DELETE=1 REPLACE=1 TRADE=1 CROSS_TRADE=1 BROKEN_TRADE=1 STOCK_DIRECTORY=1 TRADING_ACTION=3 OTHER=2
+  engine              13 messages, 0 trades (0 shares), 0 rejects
+  final book          orders 2, bid levels 1, ask levels 1
+Validation
+  checks run          21 cross, 22 full book, 13 conservation
+  violations          0
+Book (top 5 levels, price x shares)
+  BID                        ASK
+  99.9900 x 150              100.0200 x 40
+
+Replay: TEST, mode matching
+  messages            30 total, 21 for the symbol, 0 malformed
+  by type             ADD=5 EXECUTED=3 EXECUTED_WITH_PRICE=1 CANCEL=1 DELETE=1 REPLACE=1 TRADE=1 CROSS_TRADE=1 BROKEN_TRADE=1 STOCK_DIRECTORY=1 TRADING_ACTION=3 OTHER=2
+  engine              13 messages, 4 trades (260 shares), 0 rejects
+  final book          orders 2, bid levels 1, ask levels 1
+Matching (feed executions vs engine trades)
+  feed executions     4 (260 shares)
+  matched exactly     4 (100.000%)
+  trade mismatches    0
+  priority exceptions 0 not resting, 0 not at best price, 0 not first in queue
+  C price differs     1 (expected: executed at a price other than display)
+Validation
+  checks run          21 cross, 22 full book, 13 conservation
+  violations          0
+Book (top 5 levels, price x shares)
+  BID                        ASK
+  99.9900 x 150              100.0200 x 40
+
+Reconstruction vs matching books: compared 1 time(s), identical every time

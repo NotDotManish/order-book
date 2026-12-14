@@ -1,8 +1,13 @@
-# Runs EXE on INPUT and compares stdout with the EXPECTED file byte for byte.
-# Usage: cmake -DEXE=... -DINPUT=... -DEXPECTED=... -P golden_test.cmake
+# Runs EXE on INPUT (or with the argument list ARGS) and compares stdout with
+# the EXPECTED file byte for byte.
+# Usage: cmake -DEXE=... -DINPUT=...|-DARGS=a;b;c -DEXPECTED=... -P golden_test.cmake
+
+if(NOT DEFINED ARGS)
+  set(ARGS ${INPUT})
+endif()
 
 execute_process(
-  COMMAND ${EXE} ${INPUT}
+  COMMAND ${EXE} ${ARGS}
   OUTPUT_VARIABLE actual
   ERROR_VARIABLE stderr
   RESULT_VARIABLE rc)

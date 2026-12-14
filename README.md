@@ -78,7 +78,26 @@ data/fetch_itch_sample.sh AAPL   # download (4.8 GB), verify, extract one symbol
 
 See [data/README.md](data/README.md) for the format, checksums and what is (not) committed.
 
-`replay_cli`, `pipeline` and the Python setup will be documented here as they land.
+### replay_cli
+
+Replays one symbol through the engine in **reconstruction** mode (apply the feed's own book changes) and/or **matching** mode (turn each feed execution into an incoming market order, so the engine's price-time matching decides the trade, then check it traded the same order). It validates as it goes and prints a report and the final book:
+
+```sh
+./build/release/apps/replay_cli data/raw/itch/AAPL.itch                       # both modes, full day
+./build/release/apps/replay_cli data/raw/itch/AAPL.itch --mode matching --until 12:00:00
+gunzip -c data/raw/itch/01302019.NASDAQ_ITCH50.gz | ./build/release/apps/replay_cli - --symbol AAPL
+```
+
+Options:
+- `--symbol SYM`: default is the first symbol in the file.
+- `--mode reconstruction|matching|both`: default `both`, which also checks that the two books stay identical.
+- `--check fast|full|strict`: how much validation runs. `full` adds per-operation conservation checks; `strict` checks the whole book after every message.
+- `--until HH:MM:SS`: stop at a time of day.
+- `--depth N`: how many book levels to print.
+
+The exit status is 0 only if there are no violations.
+
+`pipeline` and the Python setup will be documented here as they land.
 
 ## Benchmarks
 

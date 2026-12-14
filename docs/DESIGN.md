@@ -473,3 +473,26 @@ That rules out both committing a fixture slice and publishing replay benchmarks 
 **Alternatives.**
 - **Exceptions or aborting on the first violation.** Useful when debugging, but a validation run should report *everything*: counts per kind plus the first examples.
 - **Recompute the book from scratch with the reference engine and compare.** The O(n) reference would take hours on 1.7M messages with a 42k-order book; invariants scale.
+
+### M3.5 `replay_cli`
+
+**Chosen.** `apps/replay_cli` is a thin command-line layer over `Replayer` and `print_report`; there's no replay logic in the app.
+
+`replay_cli <file | -> [--symbol] [--mode reconstruction|matching|both] [--check fast|full|strict] [--until HH:MM:SS] [--depth N]`
+
+- **Stdin input.** `gunzip -c day.gz | replay_cli - --symbol AAPL` replays straight from the compressed full day, which makes `itch_extract` optional: 368M messages filtered to AAPL in 23 s, bounded by `gunzip`.
+- **`--mode both` (default)** runs both replayers in lockstep on the same decoded events, so each message is decoded once. It compares their complete books every 10,000 messages and at the end, and any difference counts as a violation.
+- **`--check` presets:**
+  - `fast` (default): O(1) cross check every message, full book check every 10k
+  - `full`: adds the conservation checker on every operation
+  - `strict`: full book check after every message, for small inputs or pinpointing a failure
+- **`--until`:** AAPL's book is empty at 20:05, so `--until` is how to see a live book. At 12:00:00 the book is bid $162.30 × 101 / ask $162.31 × 400, with 99.07% of executions so far matched exactly.
+- **Output:** prices are printed as dollars (ITCH `Price(4)` ticks / 10⁴). Reports go to **stdout**, which is deterministic; elapsed time goes to **stderr**. That lets the fixture run be a byte-for-byte golden ctest (`replay_cli.basic`, both modes, `--check strict`).
+- **Exit status:** 0 with no violations, 1 with violations (or diverging books, or truncated input), 2 for usage or I/O errors. Scripts and CI can use it directly.
+
+**Real data, AAPL full day, both modes:** 1.65 s, 0 violations, books identical at all 167 comparisons, 88,621 of 89,735 executions (98.76%) reproduced exactly by the engine.
+
+**Alternatives.**
+- **Separate binaries per mode.** Running both in one pass halves decoding and makes the cross-mode comparison possible.
+- **A config file instead of flags.** That's overkill for six options.
+- **A JSON report for machine consumption.** Not needed until M5 drives the replay from Python, which will read the stats through the bindings instead.

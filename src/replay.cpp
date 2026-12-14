@@ -240,7 +240,7 @@ void print_report(std::FILE* out, const Replayer& r) {
     std::fprintf(out, "\n  engine              %llu messages, %llu trades (%lld shares), %llu rejects\n",
                  ull(s.engine_messages), ull(s.engine_trades), static_cast<long long>(s.engine_trade_shares),
                  ull(s.engine_rejects));
-    std::fprintf(out, "  final book          %zu orders, %zu bid levels, %zu ask levels\n",
+    std::fprintf(out, "  final book          orders %zu, bid levels %zu, ask levels %zu\n",
                  r.book().order_count(), r.book().level_count(Side::Buy), r.book().level_count(Side::Sell));
 
     if (r.mode() == ReplayMode::Matching) {
