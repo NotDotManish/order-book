@@ -38,3 +38,18 @@ Each entry: what was chosen, the alternatives, and the trade-off.
 - **`EventSink` with virtual dispatch vs a template parameter.** Virtual dispatch keeps the engine a single non-template class, so it compiles fast, has readable errors, and lets you swap the sink at runtime (log sink, test recorder, Python bridge). It costs an indirect call per event and blocks inlining. CLAUDE.md defers that decision to M4 profiling. The callbacks take only plain types, so switching to a template parameter later changes only the engine's declaration, not the sinks.
 - **Default no-op callbacks vs pure virtual.** With defaults, a test sink that only records trades is a few lines, and a bare `EventSink` works as a null sink. The risk is a misspelt override silently doing nothing, which is why every override in the codebase uses `override`.
 - **Top-of-book representation.** An empty side is `qty == 0`, not a sentinel price or a `std::optional`. It's trivially copyable, cheap to compare, and can't be confused with a real level, since a resting level always has `qty > 0`.
+
+### M1.3 PriceLevel: FIFO queue plus aggregate volume
+
+**Chosen.** Each `PriceLevel` holds its price, a `std::list<RestingOrder>` in arrival order, and a running `total_qty_`. `push_back`, `front`, `fill_front` and `erase(Handle)` are all O(1). A `Handle` is a list iterator. The order-ID index (M1.4) stores one per order, so cancel never has to search the queue. `RestingOrder` stores only id, remaining qty and timestamp; side and price come from the level.
+
+**Alternatives.**
+- **`std::deque` / `std::vector` as the FIFO.** These are cache-friendly with fast push-back and pop-front (deque). But erasing from the middle is O(n), and it invalidates other elements' iterators or indices, so the ID index can't hold a stable location. A cancel would have to scan the level.
+- **Vector with lazy cancel (tombstones).** Mark cancelled orders dead and skip them when matching. Cancel becomes O(1) and storage stays contiguous, but dead entries pile up, the matching loop has to skip them, and `total_qty`/`order_count` need separate bookkeeping. It's a reasonable M4 option, but harder to prove correct.
+- **Intrusive doubly-linked list with an object pool.** O(1) everything, no allocation per order, and the order object itself lives in the index. This is what production engines do. It's the planned M4.8 candidate, but only if the profile shows allocation or pointer-chasing is the hot spot.
+
+**Trade-offs.**
+- `std::list` costs one heap allocation per resting order. Its nodes are scattered in memory, so walking a level chases pointers. In return it gives the two properties correctness needs, O(1) erase from the middle and stable handles, with almost no code to get wrong.
+- `total_qty_` is updated on every change, so depth queries and top-of-book are O(1) rather than a sum over the queue. M2.3 checks it against a recomputed sum.
+- `fill_front` returns whether the front order was removed, so the engine knows to drop that ID from the index. The level itself doesn't know about the index.
+- Handles survive moving the `PriceLevel` (`std::list`'s move keeps its nodes), so storing levels by value in a `std::map` is safe.
