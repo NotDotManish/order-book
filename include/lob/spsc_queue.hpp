@@ -42,6 +42,9 @@
 namespace lob {
 
 template <typename T>
+struct SpscQueueTestPeer; // test-only access to the indices (tests/spsc_queue_test.cpp)
+
+template <typename T>
 class SpscQueue {
     static_assert(std::is_trivially_copyable_v<T>, "SpscQueue copies items with plain assignment");
     static_assert(std::is_default_constructible_v<T>);
@@ -106,6 +109,8 @@ public:
     [[nodiscard]] bool empty() const noexcept { return size() == 0; }
 
 private:
+    friend struct SpscQueueTestPeer<T>;
+
     // Slots of padding before and after the buffer, so slot 0 and the last slot
     // never share a cache line with other heap data.
     static constexpr std::size_t kPadSlots = (kCacheLine + sizeof(T) - 1) / sizeof(T);
