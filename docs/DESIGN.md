@@ -717,3 +717,24 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
 - **nanobind, or the Python C API directly.** nanobind is faster to compile and call but isn't on the approved list; the raw C API means far more code for the same thing.
 - **pytest.** Nicer, but not an approved dependency; `unittest` is enough.
 - **Building the module in every preset.** The default presets stay Python-free so a fresh clone builds without a venv.
+
+### M5.2 Driving the replay from Python
+
+**Chosen.** `lob.ItchReplay(path, symbol, mode, check, sink)` binds the existing `Replayer` together with the C++ frame reader. Python steers it with `run_until(ts)`, which applies every message up to a time of day **in C++** and then returns, and inspects the book between calls (`best_bid`/`best_ask`/`top`/`depth`/`order`). `run()` goes to the end of the file. Engine events reach a duck-typed sink exactly as with `Engine`.
+
+- **Why the loop stays in C++.** M5.1 measured ~270 ns per call from Python. Decoding and sending 1.7M messages one by one from Python would cost seconds; `run_until` costs one boundary crossing per step. The AAPL day stepped once per second (23,401 stops) plus ~88k trade callbacks takes **0.52 s** end to end, with the same statistics as `replay_cli` (88,621 executions matched exactly, 98.759%, 0 violations).
+- **Time-based stepping is what the backtest needs.** A strategy wakes up on a timer (requote every N ms or s) or on its own fills (callbacks). `run_until` gives the timer, and the sink gives the fills. The message after `ts` is read but held back (`next_time`), so stepping never skips or reorders messages; a test checks that stepping a minute at a time gives the same stats and book as one `run()`.
+- **Validation and reporting come along unchanged.** `check="none"|"fast"|"full"|"strict"` matches `replay_cli`; `stats()` returns a dict and `report()` returns the same text `replay_cli` prints (tested byte for byte against its golden output, in both modes).
+- **Errors.**
+  - A missing file is `FileNotFoundError`, and a bad check level is `ValueError`.
+  - A callback exception stops the run right after the current message, so the book is consistent. The replay can then be resumed, and a test does so.
+  - Calling the replay from inside its own callback raises `RuntimeError` (the same busy guard as `Engine`, now an RAII class shared by both).
+- **The example (`python/examples/replay_day.py`) is the backtest's skeleton:** step through the session, sample the top of book, collect trades through the sink, summarise with pandas. A ctest runs it on the committed fixture so it can't rot.
+
+**Caveat on the numbers it prints.** The book is Nasdaq's own displayed book, not the consolidated national best bid and offer (NBBO), so its spread (median 2 cents for AAPL) is wider than the market-wide quote. Hidden-order executions (`P`) and cross prints (`Q`) aren't engine trades, so the "engine trades" are the visible executions only.
+
+**Alternatives.**
+- **Decode in Python and call `Engine` per message.** Slow (see above), and it would duplicate the C++ replay mapping and validation.
+- **A Python iterator over events (`for ev in replay`).** Natural in Python, but it pays the boundary cost per message, and the backtest only needs a timer and fills.
+- **Callback-driven timer inside C++ (call Python every N ns of feed time).** Equivalent, but it inverts control; `run_until` keeps the strategy loop in plain Python, where it's easy to read and debug.
+- **Load the whole day into a NumPy array first.** Useful for analysis, but not needed to replay, and the replay already streams the file.

@@ -148,6 +148,18 @@ eng.order(1)                            # RestingOrder(id=1, side=SELL, price=10
 
 `Engine` also has `market`, `cancel`, `reduce`, `process(OrderMsg)`, `best_bid`, `top`, `depth(side, n)`, `len(eng)` and `id in eng`. Callbacks available: `on_accepted`, `on_trade`, `on_cancelled`, `on_reduced`, `on_rejected`, `on_top_of_book`. An exception in a callback is raised after the engine finishes the message (the book is never left half-updated), and calling the engine from inside a callback raises `RuntimeError`.
 
+The historical replay is driven from Python with `lob.ItchReplay`. The message loop runs in C++, and `run_until(ts)` hands control back to Python at a time of day:
+
+```python
+replay = lob.ItchReplay("data/raw/itch/AAPL.itch", mode=lob.ReplayMode.MATCHING, sink=my_sink)
+replay.run_until((9 * 3600 + 30 * 60) * 10**9)   # to 09:30:00 (ns since midnight)
+replay.best_bid(), replay.best_ask(), replay.depth(lob.Side.BUY, 5)
+replay.run()                                      # to the end of the file
+replay.stats()["matched"], print(replay.report())
+```
+
+`python/examples/replay_day.py` replays the AAPL day this way, sampling the top of the book every second (0.5 s for the whole day, with the same statistics as `replay_cli`).
+
 ## Benchmarks
 
 Apple M2 laptop, Release build, Nasdaq ITCH sample day for AAPL (1.78M engine messages). Latency is per message; the clock resolves 42 ns. "Before" is the M4.1 engine (heap-allocated nodes), "after" the M4.8 engine (pooled nodes), measured interleaved.
