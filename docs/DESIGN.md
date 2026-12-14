@@ -211,3 +211,31 @@ Both also broke the golden test. A suite that passes on broken code would show n
 - **Location:** `tests/`, not `lob`. It's a test oracle and must never be linked into the product.
 
 **Complexity:** O(n) per fill and O(n) per cancel or top-of-book query. A snapshot is O(n·L + L log L). This is fine for test-sized books.
+
+### M2.2 Randomised differential test
+
+**Chosen.**
+- `tests/random_order_gen.hpp` generates a seeded `OrderMsg` stream from a `Profile`: the limit/market/cancel mix, a price band around a fixed mid, small and large quantities, and an invalid-message rate. The invalid messages cover bad quantity, bad price, duplicate ID, cancel of a never-issued ID, and **several faults at once**.
+- Cancels target a pool of IDs the generator *believes* are resting. Many have already filled, which exercises `UnknownId`. When the pool reaches `max_live`, the generator forces a cancel, which bounds book depth.
+- `tests/differential_test.cpp` runs 6 profiles × 6 seeds. Each message goes to both engines, and after **every** message the test requires equal event lists, equal top of book and equal full snapshots. On the first mismatch it prints the differing event lists and the profile, seed, message number and message, then stops.
+- Anti-vacuity checks require each run to produce trades, rejects and cancels, at least 3 levels on a side, and queues of at least 2 orders.
+
+**Results** (all zero mismatches):
+
+| Run | Messages | Wall time |
+|---|---|---|
+| Default ctest | 720k per preset (Debug, Release, ASan, TSan) | 3 s in Release, 71 s under ASan with `-j8` |
+| `LOB_DIFF_SCALE=10`, Release | 7.2M | ≈ 22–38 s |
+| `LOB_DIFF_SCALE=3`, ASan | 2.16M | ≈ 2.5–7.5 min, depending on machine load |
+
+Per 20k-message run: about 4k–9k trades, up to 59 levels per side, queues up to 26 orders, and up to 145 resting orders.
+
+**What it caught that unit tests didn't.** Swapping the engine's validation order (price checked before quantity) passed **all 58 unit tests** but failed the differential test at message #1012 (`LIMIT px=0 qty=-1`: engine `INVALID_PRICE`, reference `INVALID_QTY`). It was only caught after I added the "several faults at once" generator case; before that, no generated message could tell the two orders apart. That's the general lesson: a random test only finds bugs its *input distribution* can expose. I also added an explicit `ValidationPrecedence` unit test, so the rule is stated as well as enforced.
+
+**Determinism.** `std::uniform_int_distribution` is implementation-defined (libc++ and libstdc++ produce different values), so the generator uses only raw `std::mt19937_64` output, which the standard fully specifies, mapped with `% span`. The modulo bias is below 2⁻⁵⁰ for these ranges. A test pins an FNV-1a hash of the first 1000 messages for seed 42, so any change to the generator's output, which would silently change every differential stream, fails loudly and has to be re-pinned deliberately. That's already happened once, when the multi-fault case was added.
+
+**Alternatives and trade-offs.**
+- **Compare only at the end, or every K messages.** Much faster, but a divergence would surface far from its cause. Comparing per message makes the first failing message the root cause, at the price of an O(n log n) reference snapshot per message. Keeping the books shallow keeps that cheap.
+- **A generator that reads the engine's book** to choose cancel targets. It could aim cancels precisely, but the generator would then depend on the system under test, and a book bug could change the input stream. The blind generator stays independent, and its misses are useful test cases.
+- **Coverage-guided fuzzing** (libFuzzer) instead of profile-driven random streams. It's stronger at finding odd inputs, but needs a fuzzing toolchain and harness. That's worth adding later; the README lists it under future work.
+- **Fixed mid price.** Prices stay within ±band of a fixed mid, so the book never trends. Gaps far from the touch, and long-lived deep books, are covered less.
