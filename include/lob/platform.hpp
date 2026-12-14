@@ -4,6 +4,10 @@
 
 #include <cstddef>
 
+#if defined(__x86_64__) || defined(__i386__)
+#include <immintrin.h>
+#endif
+
 namespace lob {
 
 // Cache-line size used for padding and alignment, to stop data written by
@@ -18,5 +22,16 @@ inline constexpr std::size_t kCacheLine = 128;
 #else
 inline constexpr std::size_t kCacheLine = 64;
 #endif
+
+// CPU hint inside a spin-wait loop: tells the core this is a busy-wait, so it
+// can save power and yield pipeline resources to a sibling hardware thread
+// (x86 `pause`, ARM `yield`). Not a thread yield; the OS is not involved.
+inline void cpu_relax() noexcept {
+#if defined(__x86_64__) || defined(__i386__)
+    _mm_pause();
+#elif defined(__aarch64__) || defined(__arm__)
+    asm volatile("yield" ::: "memory");
+#endif
+}
 
 } // namespace lob

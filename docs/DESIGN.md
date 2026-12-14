@@ -600,3 +600,30 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
 - **Stress test without TSan.** The mutants above show this misses real bugs.
 - **A model checker (CDSChecker, Relacy) or `std::atomic` reasoning tools.** These explore every allowed interleaving exhaustively, but need extra dependencies; TSan plus mutation testing covers the two orderings that matter here.
 - **Exposing the indices publicly for the overflow test.** That would widen the API for a test; a friend peer keeps it private.
+
+### M4.5 Two-thread pipeline
+
+**Chosen.** `include/lob/pipeline.hpp` `run_pipeline(engine, capacity, produce)`: `produce(emit)` runs on a new intake thread and `emit` pushes into an `SpscQueue<OrderMsg>`; the calling thread pops and calls `engine.process`. `apps/pipeline` uses it for ITCH and CSV input.
+
+- **What crosses the queue: `OrderMsg`, as in the architecture.** All parsing and mapping is on the intake thread and the matching thread does nothing but `process()`, so the engine stays single-threaded with no I/O.
+- **Mapping without the book: `itch::OrderMapper`.** Reconstruction mapping needs one fact from the book: the side of the original order on a replace (U). The mapper keeps its own index of live orders (ref → side, remaining shares) and erases an entry on delete, replace or full execution. It mirrors the engine's acceptance rules (duplicate ref, bad quantity or price, over-execution), so the index tracks the engine's book even on an inconsistent feed.
+  - Tested to produce the same stream as `Replayer` on the fixture, including a hand-built inconsistent feed.
+  - Checked on the full AAPL day: **identical 1,779,560 messages**, index peak 42,774 entries (the live book), empty at the end.
+- **Matching mode stays in `replay_cli`.** Deciding whether an execution is at the front of the visible queue needs the whole live book, which only the matching thread has. The alternative was to queue raw ITCH messages and run the full `Replayer` on the matching thread. That moves validation logic into the hot path and leaves the intake thread almost nothing to do. M4.1 showed the engine costs the same on both streams, so throughput comparisons lose nothing.
+- **Back-pressure: `Backoff`.** It spins 64 times with a CPU pause hint (`yield` on ARM, `pause` on x86), then calls `std::this_thread::yield()`. Spinning first because the other side is usually nanoseconds away; yielding afterwards so a stalled side doesn't burn a core forever. Nothing is dropped: a full queue makes the producer wait.
+- **Shutdown.** The intake thread sets `done` with release after its last push, or after `produce` throws. The consumer exits only when it has seen `done` with acquire and then finds the queue empty. Because every push happened before the release, an empty queue after the acquire really is drained. An intake exception is rethrown on the caller after the messages emitted before it are processed.
+- **Stats.** The number of times the producer found the queue full and the consumer found it empty. On AAPL the queue was full ~700k times and empty ~15 times: the matching thread is the bottleneck, so the intake side waits.
+
+**Tests.**
+- The pipeline gives the same events (accept, trade, cancel, reduce, reject, top-of-book, in order) and book as the single-threaded engine on 100k random messages, at capacities 2 and 1024.
+- Back-pressure with a deliberately slow consumer loses nothing.
+- Intake exceptions are rethrown after the queue is drained, and empty input works.
+- Golden outputs for the ITCH and CSV fixtures run at capacity 2, so the queue is full or empty on almost every message.
+- All pass under TSan and ASan.
+
+**A bug ASan caught.** `for (const OrderMsg& m : mapper.map(e).view())` read a dead stack object: a range-for keeps only the returned `span` alive, not the temporary `BookOps` it points into (C++23 extends the lifetime; C++20 does not). Release builds happened to work. Fixed by naming the result, and `BookOps::view()` is now `&`-qualified with the `&&` overload deleted, so the mistake no longer compiles.
+
+**Alternatives.**
+- **Matching on a new thread and intake on the caller.** Equivalent; keeping the engine on the caller means its sink callbacks run where the caller expects, with no extra synchronisation.
+- **Condition variable instead of spinning.** Sleeping costs microseconds to wake up, which is longer than processing a message. Spin-then-yield keeps latency low and still cedes the core under a long stall.
+- **Blocking `push`/`pop` inside the queue.** Keeping the queue `try_*` only means the waiting policy lives in one place, the pipeline, and the queue stays wait-free.
