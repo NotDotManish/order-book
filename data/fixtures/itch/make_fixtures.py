@@ -15,6 +15,11 @@ The replay uses these integers directly as ticks.
 basic_session_TEST.itch: the same session with only TEST and market-wide
 messages, i.e. the expected output of `itch_extract TEST`.
 
+priority_session.itch: symbol PRIO (locate 1) with two executions that visible
+price-time priority does not explain (as happens on real days, e.g. when Nasdaq
+ranks a queue by order reference number). Matching mode must report them as
+priority exceptions, apply them directly and still end with an empty book.
+
 basic_session.itch: symbol TEST (locate 1), with OTHR (locate 2) and unrelated
 message types mixed in. Expected TEST book after each step is noted inline; the
 final TEST book is:
@@ -160,6 +165,25 @@ def basic_session():
     ]
 
 
+def priority_session():
+    T = 1
+    return [
+        S(sec(3, 5), "O"),
+        R(sec(3, 6), T, "PRIO"),
+        S(sec(9, 30), "Q"),
+        A(sec(9, 30, 1), T, 10, "S", 100, "PRIO", px("10.00")),  # asks 10.00:[10x100]
+        A(sec(9, 30, 2), T, 11, "S", 100, "PRIO", px("10.00")),  # asks 10.00:[10x100, 11x100]
+        E(sec(9, 30, 3), T, 11, 30, 2001),                       # not first in queue: 11 -> 70
+        E(sec(9, 30, 4), T, 10, 100, 2002),                      # front: engine matches, 10 gone
+        E(sec(9, 30, 5), T, 11, 70, 2003),                       # now front: engine matches
+        A(sec(9, 30, 6), T, 12, "B", 50, "PRIO", px("9.99")),    # bids 9.99:[12x50]
+        A(sec(9, 30, 7), T, 13, "B", 50, "PRIO", px("9.98")),    # bids 9.99:[12x50], 9.98:[13x50]
+        E(sec(9, 30, 8), T, 13, 50, 2004),                       # not at best price: 13 gone
+        D(sec(9, 30, 9), T, 12),                                 # book empty
+        S(sec(20, 5), "C"),
+    ]
+
+
 def keep_locate(messages, locate):
     """What `itch_extract` must output: market-wide (locate 0) plus one symbol."""
     return [m for m in messages if struct.unpack(">H", m[1:3])[0] in (0, locate)]
@@ -168,7 +192,8 @@ def keep_locate(messages, locate):
 if __name__ == "__main__":
     msgs = basic_session()
     for name, data in [("basic_session.itch", msgs),
-                       ("basic_session_TEST.itch", keep_locate(msgs, 1))]:
+                       ("basic_session_TEST.itch", keep_locate(msgs, 1)),
+                       ("priority_session.itch", priority_session())]:
         out = os.path.join(HERE, name)
         write(out, data)
         print("wrote", out, os.path.getsize(out), "bytes,", len(data), "messages")

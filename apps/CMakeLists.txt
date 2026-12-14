@@ -35,5 +35,12 @@ add_test(NAME replay_cli.basic
     "-DARGS=${LOB_ITCH_FIXTURES}/basic_session.itch;--symbol;TEST;--mode;both;--check;strict"
     -DEXPECTED=${LOB_ITCH_FIXTURES}/basic_session.replay.expected
     -P ${PROJECT_SOURCE_DIR}/cmake/golden_test.cmake)
+# Golden test: known priority exceptions are listed but are not violations (exit 0).
+add_test(NAME replay_cli.priority_exceptions
+  COMMAND ${CMAKE_COMMAND}
+    -DEXE=$<TARGET_FILE:replay_cli>
+    "-DARGS=${LOB_ITCH_FIXTURES}/priority_session.itch;--check;strict;--depth;3"
+    -DEXPECTED=${LOB_ITCH_FIXTURES}/priority_session.replay.expected
+    -P ${PROJECT_SOURCE_DIR}/cmake/golden_test.cmake)
 add_test(NAME replay_cli.usage COMMAND replay_cli --mode sideways)
 set_tests_properties(replay_cli.usage PROPERTIES WILL_FAIL TRUE)

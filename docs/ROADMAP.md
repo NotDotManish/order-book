@@ -31,7 +31,7 @@ Progress is tracked by milestone only.
 - [x] M3.3 Replay mapping: reconstruction mode and matching mode; document any unresolvable orders
 - [x] M3.4 Validation: invariants after every message, references resolve, matching-mode trades equal feed executions; mismatch report
 - [x] M3.5 `replay_cli` app with stats: messages per type, trades, mismatches, final book
-- [ ] M3.6 Tests on the committed hand-written ITCH fixture
+- [x] M3.6 Tests on the committed hand-written ITCH fixture
 
 **Done when:** a full sample day for one symbol replays in both modes with zero invariant violations and matching-mode trades equal to feed executions (known exceptions documented).
 

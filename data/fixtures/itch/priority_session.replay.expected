@@ -1,0 +1,36 @@
+Replay: PRIO, mode reconstruction
+  messages            13 total, 10 for the symbol, 0 malformed
+  by type             ADD=4 EXECUTED=4 DELETE=1 STOCK_DIRECTORY=1
+  engine              9 messages, 0 trades (0 shares), 0 rejects
+  final book          orders 0, bid levels 0, ask levels 0
+Validation
+  checks run          10 cross, 11 full book, 9 conservation
+  violations          0
+Book (top 3 levels, price x shares)
+  BID                        ASK
+  (empty)
+
+Replay: PRIO, mode matching
+  messages            13 total, 10 for the symbol, 0 malformed
+  by type             ADD=4 EXECUTED=4 DELETE=1 STOCK_DIRECTORY=1
+  engine              9 messages, 2 trades (170 shares), 0 rejects
+  final book          orders 0, bid levels 0, ask levels 0
+Matching (feed executions vs engine trades)
+  feed executions     4 (250 shares)
+  matched exactly     2 (50.000%)
+  trade mismatches    0
+  priority exceptions 0 not resting, 1 not at best price, 1 not first in queue
+  C price differs     0 (expected: executed at a price other than display)
+Validation
+  checks run          10 cross, 11 full book, 9 conservation
+  violations          0
+    executed order not at best price             1  (exchange behaviour, not an error)
+    executed order not first in queue            1  (exchange behaviour, not an error)
+First 2 issues
+  09:30:03.000000000 E ref 11: executed order not first in its queue
+  09:30:08.000000000 E ref 13: executed order not at the best price
+Book (top 3 levels, price x shares)
+  BID                        ASK
+  (empty)
+
+Reconstruction vs matching books: compared 1 time(s), identical every time

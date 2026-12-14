@@ -496,3 +496,20 @@ That rules out both committing a fixture slice and publishing replay benchmarks 
 - **Separate binaries per mode.** Running both in one pass halves decoding and makes the cross-mode comparison possible.
 - **A config file instead of flags.** That's overkill for six options.
 - **A JSON report for machine consumption.** Not needed until M5 drives the replay from Python, which will read the stats through the bindings instead.
+
+### M3.6 Tests on the committed fixtures
+
+**Chosen.** Real ITCH bytes can't be committed, so the hand-written fixtures have to carry the end-to-end tests. The earlier sub-milestones already tested the final book, the matching stats and the report. M3.6 adds what those leave out (`tests/replay_fixture_test.cpp`, plus one golden test):
+
+- **Book after every message, in both modes.** The expected state is written out in the test from the script's annotations. A checkpoint list ("from message n on, the book is …") keeps it to 13 entries for 30 messages. A final-book check can pass while an intermediate state is wrong, for example two errors that cancel out. This can't.
+- **Extract equivalence.** Replaying `itch_extract`'s output must give the same book, the same event stream from the engine, and the same per-symbol stats as the whole file. This shows that filtering a day down to one symbol loses nothing the replay needs.
+- **Every byte prefix (916 cuts × 2 modes, strict checks).** Every complete prefix of a valid feed is itself a valid feed. So for every cut there should be no violations, the reader should report `Truncated` exactly when the cut is inside a message, and the book should equal the annotated state for the messages read. The test uses a 64-byte reader buffer so the refill path runs too. This covers the framing reader, the decoder and the replay together, deterministically, in about 70 ms.
+- **A corrupted copy.** Raising one execution from 100 to 101 shares, more than is left, must produce exactly one violation (an `INVALID_QTY` reject on ref 3) in both modes, with the bad execution not applied. This is a positive control: it shows the validator would notice a wrong feed, not just that a correct one passes.
+- **`priority_session.itch` + golden `replay_cli` output.** A second fixture with one not-first-in-queue and one not-at-best-price execution. It is the only committed input that exercises the exception path end to end: both are listed and not counted as violations, the books in both modes stay identical, and the exit status is 0.
+
+Each new test was checked by breaking things on purpose. Changing one annotated quantity fails the step-by-step and prefix tests. Removing matching mode's front-of-queue check fails the new golden test, as well as the hand-built exception tests.
+
+**Alternatives.**
+- **Golden output only.** It's cheap, but it only fixes the *final* text, and re-recording it after a change is too easy to do without thinking. Explicit expected books are reviewable against the script's comments.
+- **Random fuzzing of the bytes.** Byte prefixes are exhaustive and deterministic for this file size. Coverage-guided fuzzing (libFuzzer) is already on the "what I'd add next" list.
+- **Commit a slice of real AAPL data.** Ruled out in M3.1: redistribution isn't clearly allowed.
