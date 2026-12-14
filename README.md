@@ -46,7 +46,23 @@ cmake --build --preset release
 ctest --preset release
 ```
 
-Apps (`csv_driver`, `replay_cli`, `pipeline`) and Python setup will be documented here as they land.
+### csv_driver
+
+Runs a hand-written order file through the engine and prints trades, cancels, rejects and top-of-book changes:
+
+```sh
+./build/release/apps/csv_driver data/fixtures/orders/basic.csv
+cat orders.csv | ./build/release/apps/csv_driver -
+```
+
+Format: one order per line, `type,id,side,price,qty[,ts]`.
+- `type` is `L`, `M` or `C` (or `LIMIT`, `MARKET`, `CANCEL`).
+- `side` is `B` or `S`.
+- `price` is in integer ticks.
+- Fields a type doesn't use may be left empty, e.g. `M,9,S,,50` or `C,5`.
+- `#` starts a comment.
+
+`replay_cli`, `pipeline` and the Python setup will be documented here as they land.
 
 ## Benchmarks
 

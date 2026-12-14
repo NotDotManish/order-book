@@ -149,3 +149,18 @@ All of it rests on the index holding *stable* handles. That's why `std::list` an
 **Trade-offs.**
 - "O(1) average", not worst case: `unordered_map` has a worst-case O(n) bucket chain under adversarial or colliding keys. Sequential exchange IDs hash well with `std::hash<uint64_t>` (identity on libc++/libstdc++) over a power-of-two or prime bucket count, so this isn't a practical concern here.
 - An open-addressing flat hash map would be faster (no node per entry), but it needs a new dependency or custom code. That's an M4 candidate if the profile shows the index lookup.
+
+### M1.8 csv_driver and the CSV order format
+
+**Chosen.**
+- **Format:** `type,id,side,price,qty[,ts]`. Type and side accept one-letter or full words, in any case. Prices are integer ticks. Fields a type ignores may be empty, so `C,5` and `M,9,S,,50` are valid. `#` comments, blank lines and a `type,...` header are skipped.
+- **Parser:** `parse_csv_order(string_view)` in the core library returns `{Order | Skip | Error, msg, error}`. It doesn't allocate (fields are `string_view` slices, numbers go through `std::from_chars`), and its error messages are static strings.
+- **Driver:** a `PrintingSink` (the logging `EventSink`) prints one line per trade, cancel, reject and top-of-book change, tagged with the message number. At the end it prints a summary and the top-5 depth. A malformed line is reported with its line number and skipped, and the exit status becomes 1. Usage or IO errors exit with 2.
+- **Golden test:** ctest `csv_driver.basic` runs the driver on `data/fixtures/orders/basic.csv` and compares stdout byte for byte against `basic.expected`. The comparison script is `cmake/golden_test.cmake`, so no extra tools are needed. The fixture covers resting orders, partial fills that keep priority, a multi-level sweep with remainder, a market sweep, a market order larger than the book, a cancel of a partly filled order, and all four reject reasons. I checked the expected output by hand.
+
+**Alternatives and trade-offs.**
+- **Parser in the library vs in the app.** In the library it can be unit-tested (M1.9), and the M4 pipeline can reuse it for its CSV source. The cost is that the core library now holds a little non-engine code. The engine itself still does no I/O: the parser turns text into an `OrderMsg` and never touches the book.
+- **`std::from_chars` vs `std::stoll` or streams.** `from_chars` doesn't allocate, throw or depend on the locale, and it reports exactly where parsing stopped. That lets "12abc" be rejected rather than silently read as 12.
+- **Negative quantities parse successfully.** The parser checks *syntax*; the engine checks *meaning* (`InvalidQty`). That keeps a single place that decides what's valid, and lets fixture files exercise engine rejects.
+- **Skip bad lines vs abort.** Skipping with a line-numbered error and a non-zero exit shows every problem in one run, and the exit code still fails scripts and CI.
+- **Golden-file test vs GoogleTest assertions.** A golden file checks the whole observable output (event order, formatting, summary) end to end, and it's easy to review in a diff. The downside is that it's brittle to *intentional* format changes, which need the file regenerated and reviewed. Unit tests in M1.9 cover individual behaviours.

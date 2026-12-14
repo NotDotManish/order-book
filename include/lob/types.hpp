@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 #include <type_traits>
 
 namespace lob {
@@ -22,11 +23,27 @@ enum class Side : std::uint8_t { Buy = 0, Sell = 1 };
     return s == Side::Buy ? Side::Sell : Side::Buy;
 }
 
+[[nodiscard]] constexpr std::string_view to_string(Side s) noexcept {
+    return s == Side::Buy ? "BUY" : "SELL";
+}
+
 enum class MsgType : std::uint8_t {
     Limit = 0,  // rest any unfilled remainder at `price`
     Market = 1, // `price` ignored; unfilled remainder is cancelled, never rests
     Cancel = 2, // full cancel of `id`; `side`, `price`, `qty` ignored
 };
+
+[[nodiscard]] constexpr std::string_view to_string(MsgType t) noexcept {
+    switch (t) {
+    case MsgType::Limit:
+        return "LIMIT";
+    case MsgType::Market:
+        return "MARKET";
+    case MsgType::Cancel:
+        return "CANCEL";
+    }
+    return "?";
+}
 
 // One inbound instruction to the engine. Fixed-size and trivially copyable so it
 // can be memcpy'd through the lock-free queue (M4) without serialisation.
