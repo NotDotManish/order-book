@@ -41,4 +41,12 @@ if(LOB_BUILD_TESTS)
   set_tests_properties(python.example_backtest_day PROPERTIES
     ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}:${CMAKE_CURRENT_SOURCE_DIR}"
     PASS_REGULAR_EXPRESSION " 0 violations")
+  # The experiment pipeline (grid, sweeps, plots) on the fixture, written to the build dir.
+  add_test(NAME python.experiments_quick
+    COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/experiments/run_experiments.py
+      ${PROJECT_SOURCE_DIR}/data/fixtures/itch/basic_session.itch --symbol TEST --quick
+      --out ${CMAKE_CURRENT_BINARY_DIR}/experiments_quick)
+  set_tests_properties(python.experiments_quick PROPERTIES
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}:${CMAKE_CURRENT_SOURCE_DIR}"
+    PASS_REGULAR_EXPRESSION "9 backtests")
 endif()
