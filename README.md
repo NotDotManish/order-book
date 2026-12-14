@@ -101,4 +101,5 @@ Historical data is a public Nasdaq TotalView-ITCH 5.0 sample day from `emi.nasda
 - Self-trade prevention (an order can currently trade against a resting order from the same participant)
 - Coverage-guided fuzzing (libFuzzer) of the engine against the reference implementation
 - Market-order price protection (collars or a maximum sweep depth); market orders currently sweep the whole opposite side
+- Replay refinement: rank replayed queues by ITCH order reference number (Nasdaq entry time) rather than display time, which explains 99.79% of AAPL executions against 98.76% today
 - _More to come as milestones land._

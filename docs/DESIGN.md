@@ -373,3 +373,48 @@ That rules out both committing a fixture slice and publishing replay benchmarks 
   - **0 invariant violations** with the conservation checker on every operation
   - peak 42,774 orders and 3,069 levels per side; empty at end of day
   - informally, about 4.6M messages/s for decode plus reconstruction. The full conservation checker slows that to 135 s, because it re-sums each side's levels on every operation. That's fine for validation, but the replay tool should sample `check_book` and keep the full checker optional.
+
+### M3.3 Replay modes: reconstruction and matching
+
+**Chosen.** `include/lob/replay.hpp` adds `Replayer(mode, downstream sink, symbol)`.
+- **Input:** it decodes each message, learns the symbol's stock locate from the `R` directory message (an empty symbol means "the first one", which suits `itch_extract` files), ignores other symbols and market-wide messages, and drives one `MatchingEngine`.
+- **The sink chain:** a private `Tap` sink sits between the engine and the caller's sink. It counts trades and rejects, and captures the trades of the message being processed.
+
+**The two modes.**
+- **Reconstruction** applies the feed's own book changes (`reconstruction_ops`). The engine only keeps books and never decides a trade, so it must produce **zero** trades. This is the baseline: it validates decoding and book-keeping.
+- **Matching** applies adds, cancels, deletes and replaces the same way. Each **visible execution** (`E`/`C`) of resting order R for q shares becomes an incoming **market order** on the opposite side for q shares. The engine's own price-time matching then picks the resting order, and the replayer checks that the engine traded **exactly** R, at R's display price, for q.
+  - *Market, not limit:* a market order's remainder is cancelled, never rested, so a disagreement can't leave stray orders in the book.
+  - *Synthetic aggressor IDs:* `2⁶³ | match_number`. Match numbers are day-unique and feed references are far below 2⁶³, so they can't collide.
+  - *Several executions from one aggressor:* one real aggressor that swept several resting orders appears as several `E`s, so it becomes several market orders. The effect on the book is identical.
+
+**Keeping matching mode in sync with Nasdaq.** An execution goes through the engine only if R is at the **front of the best level** on its side, i.e. where visible price-time priority says the next trade must come from. Otherwise it's counted as a *priority exception* (not resting / not at best price / not first in queue) and applied as `Reduce(R, q)`.
+- *Why:* without this, a single real-world exception would make our book diverge from Nasdaq's, and every later comparison would measure that old divergence instead of the engine.
+- *Trade-off:* the engine is only asked to match where pure visible price-time applies. So the matched percentage measures how much of Nasdaq's real flow that rule explains, and *trade mismatches* (the engine trading something else when asked) isolate engine bugs.
+- **`C` executions** are at a price different from the display price by definition. The engine prints at the display price, so `C` is compared on order and quantity, and the price difference is counted separately as expected.
+
+**Results on the AAPL sample day** (both modes in lockstep, whole day in 0.50 s):
+
+| | |
+|---|---|
+| Reconstruction: rejects / unresolved / engine trades | 0 / 0 / **0** |
+| Feed visible executions (`E` + `C`) | 89,735 (9,820,785 shares) |
+| **Matched exactly by the engine** | **88,621 (98.76%)**, 9,698,773 shares |
+| Trade mismatches (engine traded the wrong order) | **0** |
+| Exceptions: not resting / not at best price | 0 / 0 |
+| Exceptions: at best price but not first in queue | 1,114 (1.24%) |
+| `C` executions at a price other than the display price | 447 |
+| Book comparisons between the modes (every 50k messages) | 34, **0 divergences** |
+
+**Why some executions aren't first in the queue (investigated).**
+- **None** of the exceptions is at a non-best price. All 1,114 are *time*-priority exceptions within the best level.
+- **Pattern:** in 927 of them (83%), the executed order has the **lowest ITCH reference number at its level**, although another order was *displayed* (added) earlier. ITCH reference numbers are assigned when Nasdaq receives an order.
+- **Typical case:** just after 09:30, orders with low reference numbers (received pre-market) are displayed only at the open, yet they execute ahead of orders displayed in pre-market.
+- **Comparison over all 89,735 at-best executions:** "lowest reference number first" explains **99.79%**, against **98.76%** for "first displayed first".
+- **Conclusion:** consistent with Nasdaq ranking time priority by order **entry** rather than by when the order became visible. That's inferred from the data, not confirmed in Nasdaq's rulebook.
+- **Unexplained (0.21%):** the other 187, attributed to order types the visible feed doesn't fully describe (reserve or refresh, midpoint and pegged interactions, anti-internalization). These are the documented known exceptions for M3.
+- **Decision:** the engine is **not** changed to order by reference number. It's a general price-time engine where "time" is arrival at our engine. Ranking replayed queues by feed reference number would be a feed-specific rule inside the engine. It's listed as a possible replay refinement, not implemented.
+
+**Alternatives.**
+- **Limit orders at R's price, instead of market orders.** These are closer to a real marketable limit, but if FIFO disagreed, the remainder would rest and pollute the book.
+- **Always let the engine match, even when R isn't first.** That's purer, but it diverges permanently from Nasdaq's book at the first exception, so later numbers stop meaning anything.
+- **Repair the book after a wrong trade instead of predicting.** The engine has no undo, and rebuilding is expensive and complex. The front-of-queue check is O(1).

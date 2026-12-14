@@ -31,6 +31,7 @@ add_executable(lob_tests
   itch_framing_test.cpp
   reduce_test.cpp
   itch_decoder_test.cpp
+  replay_test.cpp
 )
 target_link_libraries(lob_tests PRIVATE lob::lob GTest::gtest_main)
 target_compile_definitions(lob_tests PRIVATE LOB_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/data/fixtures")
