@@ -1,0 +1,6 @@
+# Python environment for the bindings and the backtest (M5). Versions pinned
+# for reproducibility; create with:
+#   python3 -m venv .venv && .venv/bin/python -m pip install -r python/requirements.txt
+numpy==2.5.5
+pandas==3.1.2
+matplotlib==3.11.2
