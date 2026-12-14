@@ -73,9 +73,10 @@ class Requote(unittest.TestCase):
         mm = MarketMaker(P)
         first = mm.requote(10_000, 10_200)
         msgs = mm.requote(10_100, 10_300)
-        self.assertEqual([(m.type, m.id) for m in msgs[:1]], [(lob.MsgType.CANCEL, first[0].id)])
-        self.assertEqual(self.kinds(msgs)[1], (lob.MsgType.LIMIT, BUY, 10_100, 100))
-        self.assertEqual(msgs[2].type, lob.MsgType.CANCEL)
+        # all cancels first, then the new quotes
+        self.assertEqual([(m.type, m.id) for m in msgs[:2]],
+                         [(lob.MsgType.CANCEL, first[0].id), (lob.MsgType.CANCEL, first[1].id)])
+        self.assertEqual(self.kinds(msgs)[2], (lob.MsgType.LIMIT, BUY, 10_100, 100))
         self.assertEqual(msgs[3].price, 10_300)
         self.assertTrue(all(mm.owns(m.id) for m in msgs))
 

@@ -31,12 +31,12 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 import lob
 
 TICK = 100  # $0.01 in ITCH price units
-STRATEGY_ID_BASE = 1 << 62
+STRATEGY_ID_BASE = lob.STRATEGY_ID_BASE  # 2**62, the replay's strategy ID range
 
 
 @dataclass(frozen=True)
@@ -117,31 +117,52 @@ class MarketMaker:
         return oid
 
     # --- quoting -------------------------------------------------------------
-    def requote(self, best_bid: Optional[int], best_ask: Optional[int], ts: int = 0) -> list[lob.OrderMsg]:
+    def requote(self, best_bid: Optional[int], best_ask: Optional[int], ts: int = 0,
+                lookup: Optional[Callable[[int], object]] = None) -> list[lob.OrderMsg]:
         """Messages that move the live quotes to the current targets.
 
         Keeps an order (and its queue position) when its price is unchanged;
         shrinks it in place with a reduce when the inventory limit allows less;
-        otherwise cancels and replaces it.
+        otherwise cancels and replaces it. All cancels come before any new
+        order, so a new quote never meets the strategy's own stale quote.
+
+        `lookup(id)` (e.g. ItchReplay.order) reconciles the live orders with the
+        book first: a quote the replay cancelled (priced through by the feed) is
+        dropped, a partly filled one gets its remaining size.
         """
+        if lookup is not None:
+            self.reconcile(lookup)
         bid, ask = compute_quotes(self.params, best_bid, best_ask, self.inventory)
-        msgs: list[lob.OrderMsg] = []
+        cancels: list[lob.OrderMsg] = []
+        others: list[lob.OrderMsg] = []
         for side, target in ((lob.Side.BUY, bid), (lob.Side.SELL, ask)):
             live = self.live[side]
             if live is not None and target is not None and live.price == target.price:
                 if target.size < live.remaining:
-                    msgs.append(lob.OrderMsg.reduce(live.id, live.remaining - target.size, ts))
+                    others.append(lob.OrderMsg.reduce(live.id, live.remaining - target.size, ts))
                     live.remaining = target.size
                 continue  # same price: keep queue priority (a partly filled order is not topped up)
             if live is not None:
-                msgs.append(lob.OrderMsg.cancel(live.id, ts))
+                cancels.append(lob.OrderMsg.cancel(live.id, ts))
                 self.live[side] = None
             if target is not None:
                 oid = self._new_id()
-                msgs.append(lob.OrderMsg.limit(oid, side, target.price, target.size, ts))
+                others.append(lob.OrderMsg.limit(oid, side, target.price, target.size, ts))
                 self.live[side] = LiveOrder(oid, target.price, target.size)
+        msgs = cancels + others
         self.messages_sent += len(msgs)
         return msgs
+
+    def reconcile(self, lookup: Callable[[int], object]) -> None:
+        """Bring live orders in line with the book (lookup(id) -> resting order or None)."""
+        for side, live in self.live.items():
+            if live is None:
+                continue
+            resting = lookup(live.id)
+            if resting is None:
+                self.live[side] = None
+            else:
+                live.remaining = resting.qty
 
     def cancel_all(self, ts: int = 0) -> list[lob.OrderMsg]:
         msgs = [lob.OrderMsg.cancel(o.id, ts) for o in self.live.values() if o is not None]

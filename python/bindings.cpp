@@ -247,6 +247,16 @@ public:
         return applied;
     }
 
+    // A strategy order (M5.4): rests in the replay's engine and is filled by the
+    // replayed flow under price-time priority. See Replayer::submit.
+    void submit(const OrderMsg& m) {
+        {
+            const BusyGuard guard(busy_);
+            replayer_.submit(m); // std::invalid_argument -> ValueError, std::logic_error -> RuntimeError
+        }
+        sink_.rethrow_pending();
+    }
+
     [[nodiscard]] const Replayer& replayer() const noexcept { return replayer_; }
     [[nodiscard]] const OrderBook& book() const noexcept { return replayer_.book(); }
     [[nodiscard]] bool done() const noexcept { return done_; }
@@ -288,6 +298,13 @@ py::dict stats_dict(const ReplayStats& s) {
     d["not_resting"] = s.exc_not_resting;
     d["not_best_price"] = s.exc_not_best;
     d["not_first_in_queue"] = s.exc_not_front;
+    d["strategy_messages"] = s.strategy_messages;
+    d["strategy_rejects"] = s.strategy_rejects;
+    d["strategy_fills"] = s.strategy_fills;
+    d["strategy_fill_shares"] = s.strategy_fill_shares;
+    d["strategy_fills_on_executions"] = s.strategy_fills_on_executions;
+    d["strategy_fills_on_crossing_adds"] = s.strategy_fills_on_crossing_adds;
+    d["strategy_orders_crossed_out"] = s.strategy_orders_crossed_out;
     d["cross_checks"] = s.cross_checks;
     d["book_checks"] = s.book_checks;
     d["conservation_checks"] = s.conservation_checks;
@@ -470,6 +487,7 @@ PYBIND11_MODULE(lob, m) {
 
     // --- historical replay -------------------------------------------------
     m.attr("AGGRESSOR_ID_BIT") = kAggressorIdBit;
+    m.attr("STRATEGY_ID_BASE") = kStrategyIdBase;
     py::enum_<ReplayMode>(m, "ReplayMode")
         .value("RECONSTRUCTION", ReplayMode::Reconstruction)
         .value("MATCHING", ReplayMode::Matching);
@@ -485,6 +503,10 @@ PYBIND11_MODULE(lob, m) {
         .def("run_until", &ItchReplay::run_until, py::arg("ts"),
              "Apply every message with timestamp <= ts (nanoseconds since midnight). Returns the number applied.")
         .def("run", [](ItchReplay& r) { return r.run_until(std::nullopt); }, "Replay to the end of the file.")
+        .def("submit", &ItchReplay::submit, py::arg("msg"),
+             "Send a strategy order (MATCHING mode; id in [STRATEGY_ID_BASE, AGGRESSOR_ID_BIT); limit orders must "
+             "not cross the book; no market orders). It rests alongside the feed and fills under price-time "
+             "priority, assuming no impact on later historical flow.")
         .def_property_readonly("done", &ItchReplay::done)
         .def_property_readonly("truncated", &ItchReplay::truncated, "The file ended in the middle of a message.")
         .def_property_readonly("now", &ItchReplay::now, "Timestamp of the last applied message (ns since midnight).")

@@ -160,6 +160,8 @@ replay.stats()["matched"], print(replay.report())
 
 The market-making strategy lives in the `lob_backtest` package (`python/lob_backtest/`, add `python/` to `PYTHONPATH`): `compute_quotes` (mid ± half-spread, reservation price skewed by inventory, post-only, hard inventory limits) and `MarketMaker`, which turns target quotes into engine messages and tracks inventory and cash from its fills.
 
+The backtest (`lob_backtest.run_backtest`, example `python/examples/backtest_day.py`) submits the strategy's quotes into the replay's own engine with `ItchReplay.submit`, so they are filled by the historical flow under real price-time priority. The fill model and its assumptions are in [docs/BACKTEST.md](docs/BACKTEST.md).
+
 `python/examples/replay_day.py` replays the AAPL day this way, sampling the top of the book every second (0.5 s for the whole day, with the same statistics as `replay_cli`).
 
 ## Benchmarks

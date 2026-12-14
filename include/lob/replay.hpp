@@ -54,6 +54,13 @@ enum class ReplayMode : std::uint8_t { Reconstruction, Matching };
 // bit set, so they can never collide with a feed order reference.
 inline constexpr OrderId kAggressorIdBit = OrderId{1} << 63;
 
+// Strategy order IDs (M5.4): [2^62, 2^63). Disjoint from feed order references
+// (far smaller on any real day) and from matching-mode aggressor IDs.
+inline constexpr OrderId kStrategyIdBase = OrderId{1} << 62;
+[[nodiscard]] constexpr bool is_strategy_id(OrderId id) noexcept {
+    return id >= kStrategyIdBase && id < kAggressorIdBit;
+}
+
 enum class IssueKind : std::uint8_t {
     Reject,           // engine rejected a feed operation: the reference does not resolve
     Unresolved,       // replace of an order the book does not know
@@ -111,6 +118,15 @@ struct ReplayStats {
     std::uint64_t exc_not_best = 0;
     std::uint64_t exc_not_front = 0;
 
+    // Strategy orders resting alongside the feed (M5.4, matching mode only).
+    std::uint64_t strategy_messages = 0;      // submitted by the strategy
+    std::uint64_t strategy_rejects = 0;       // engine rejects of strategy messages (not violations)
+    std::uint64_t strategy_fills = 0;         // trades against a strategy order
+    Qty strategy_fill_shares = 0;
+    std::uint64_t strategy_fills_on_executions = 0;   // filled ahead of an executed feed order
+    std::uint64_t strategy_fills_on_crossing_adds = 0; // filled by a feed order priced through the quote
+    std::uint64_t strategy_orders_crossed_out = 0;    // rest of a crossed quote, cancelled
+
     // Validation.
     std::uint64_t cross_checks = 0;        // best bid < best ask checks (one per symbol message)
     std::uint64_t book_checks = 0;         // full check_book runs
@@ -137,6 +153,23 @@ public:
     void on_message(std::span<const std::uint8_t> msg);
     // Apply an already decoded event.
     void apply(const itch::Event& e);
+
+    // Strategy order (M5.4): rests in the engine alongside the replayed feed and
+    // is filled by the feed's flow under price-time priority, assuming the extra
+    // fills have no impact on later historical flow:
+    //  * A feed execution becomes a market order; strategy orders at a better
+    //    price, or ahead in the queue at the same price, fill first. The executed
+    //    feed order is then reduced by the rest, so it executes exactly what the
+    //    feed says and the feed's book is unchanged.
+    //  * A feed order priced through a strategy quote fills it (up to the feed
+    //    order's size); any rest of that quote is cancelled; the feed order then
+    //    rests with its full size.
+    // Requires matching mode and an ID in [kStrategyIdBase, kAggressorIdBit).
+    // Limit orders must not cross the book (post-only); market orders are not
+    // accepted (a strategy order may never take the feed's liquidity). Throws
+    // std::invalid_argument / std::logic_error otherwise. Events go to the
+    // downstream sink like any other.
+    void submit(const OrderMsg& m);
     // End-of-stream checks (a final full check_book). Call once after the last message.
     void finish();
 
@@ -173,6 +206,7 @@ private:
     };
 
     void send(const itch::Event& e, const OrderMsg& m);
+    void send_feed_limit(const itch::Event& e, const OrderMsg& m); // fills crossed strategy quotes first
     void match_execution(const itch::Event& e);
     void issue(IssueKind kind, const itch::Event& e, OrderId ref, std::string what);
     void check_after(const itch::Event& e);
@@ -187,6 +221,7 @@ private:
     ReplayStats stats_;
     Timestamp last_ts_ = 0;
     std::vector<OrderMsg>* record_ = nullptr;
+    bool strategy_active_ = false; // a strategy order was ever submitted
 };
 
 // Human-readable summary and mismatch report.
