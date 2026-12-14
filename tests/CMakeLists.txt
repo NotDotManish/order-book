@@ -38,6 +38,7 @@ add_executable(lob_tests
   spsc_queue_test.cpp
   order_mapper_test.cpp
   pipeline_test.cpp
+  node_pool_test.cpp
 )
 target_link_libraries(lob_tests PRIVATE lob::lob GTest::gtest_main)
 target_compile_definitions(lob_tests PRIVATE LOB_FIXTURE_DIR="${PROJECT_SOURCE_DIR}/data/fixtures")

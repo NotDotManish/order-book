@@ -661,3 +661,33 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
 - **`sample`** (built-in, no Xcode needed). Coarser, and the output is harder to aggregate.
 - **CPU Counters / Processor Trace templates.** These would confirm the pipeline's cross-core miss directly, but configuring Apple's PMU events through `xctrace` is fiddly; the per-thread profile plus the co-busy experiment narrowed it enough for this milestone.
 - **Recording traces at the default timestamped file names.** Kept out of the repo by design (CLAUDE.md: no dates in committed files).
+
+### M4.8 Pooled order-book nodes
+
+**Chosen.** A per-book `NodeArena` with a standard `PoolAllocator<T>` (`include/lob/node_pool.hpp`), plugged into the three existing containers: the `std::list` in each `PriceLevel`, the `unordered_map` ID index, and the `std::map` of levels.
+
+- **Why this one.** The M4.7 profile put ~49% of engine time in `operator new`/`delete`, and counting showed two allocations per resting order. Pooling attacks exactly that, and changes neither the data structures, nor the algorithms and their complexity, nor any test. The differential test against the reference engine, the invariant checks, the AAPL replay (0 violations, books identical in both modes, 98.759% matched) and the golden outputs are the evidence nothing else changed.
+- **Arena design.**
+  - One LIFO free list per 16-byte size class (up to 512 bytes), carved from 64 KiB chunks by a bump pointer.
+  - Allocate = pop the list or bump the pointer. Free = push. No locks (the book is single-threaded) and no system calls in steady state.
+  - LIFO means the next add reuses the node the last cancel just freed, which is probably still in cache.
+  - Size classes rather than one pool per type: the allocator only stores an arena pointer, so copies and rebinds are trivially `noexcept` (an allocator requirement), and finding the pool is an array index.
+- **`PoolAllocator` details.**
+  - Only single objects (`n == 1`, the nodes) are pooled. Arrays, such as the hash table's bucket array, go to `operator new`, as do over-aligned or >512-byte types and an allocator without an arena (so a standalone `PriceLevel` in tests still works).
+  - Equality means the same arena. `propagate_on_container_move_assignment`/`swap` are true, so nodes never cross to a container whose allocator can't free them.
+- **Ownership.** The book owns its arena through a `unique_ptr`, declared before the containers so it is destroyed after they return their nodes. The book is non-copyable (a copy's nodes would come from the source's arena) but movable: the arena's address doesn't change, so the moved-to containers' allocators stay valid.
+- **ASan still works.** Pooled memory is never returned to the system, which would hide use-after-free from AddressSanitizer. Free and never-used blocks are therefore poisoned (`ASAN_POISON_MEMORY_REGION`) and unpoisoned when handed out; a death test proves a write to a freed node is reported.
+- **Cost: memory is held at its peak** until the book is destroyed (4.5 MiB for AAPL's 42,774-order peak, ~110 bytes per order). There is no trim; a book whose size collapses permanently would want one.
+
+**Result** (interleaved before/after, BENCHMARKS.md): the engine on the AAPL day is 1.84–1.96× faster (93 → 47 ns per message on a cool machine), cancels −73%, sweeps −77–85%, adds across 10k levels only −31% (that's the map search), p50 83 → 42 ns, random-mix p99.99 3.2 µs → 0.6 µs.
+
+**Alternatives.**
+- **Intrusive list + open-addressing index.** Removes both allocations *and* the pointer-chasing and the libc++ prime-modulo bucket division. More gain, but it rewrites `PriceLevel` and `OrderBook` and their iterator-based `Location`. Left as the next step.
+- **Flat price array indexed by tick.** Attacks the `std::map` (~11% before, now the dominant cost of adds across many levels). AAPL rests orders over a wide price range, so it needs a sliding window or a sparse fallback.
+- **`std::pmr::unsynchronized_pool_resource`.** The same idea from the standard library, but `std::pmr` containers are different types throughout the API, and availability in Apple's libc++ depends on the deployment target. The hand-rolled arena is ~100 lines and fully under test.
+- **A faster general allocator (jemalloc, mimalloc).** Would need a new dependency and would still be a general-purpose `malloc`.
+- **`reserve()` on the index.** Rejected in M4.7: it removes rehashes, but they aren't what drives the tail, and the tail got slightly worse.
+
+### Also fixed: lazy error strings in `check_book`
+
+`check_book` built a description string for every level and order on every check (M4.7: 75% of `replay_cli`'s time). It now builds them in lambdas that run only on failure; messages are unchanged. The same applies to `ConservationChecker::end`. `replay_cli` on AAPL: 0.80 s → 0.27 s per mode.

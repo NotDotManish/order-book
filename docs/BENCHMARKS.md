@@ -1,6 +1,6 @@
 # Benchmarks
 
-Progress: M4.1 single-threaded throughput baseline ✓ · M4.2 latency percentiles ✓ · M4.6 pipeline vs single-threaded ✓ · M4.7 profile ✓ · M4.8 before/after optimisation
+Progress: M4.1 single-threaded throughput baseline ✓ · M4.2 latency percentiles ✓ · M4.6 pipeline vs single-threaded ✓ · M4.7 profile ✓ · M4.8 before/after optimisation ✓
 
 ## Setup
 
@@ -174,3 +174,61 @@ The single biggest self-time entries are `tiny_malloc_from_free_list` (9.0%), th
 1. **Pool-allocated order nodes** (recommended): a free-list pool for the per-order nodes, used as the allocator for the price-level list and the index. It targets the ~49% directly, keeps the containers and their tests, and adds no dependency. Expected: most of the `malloc`/`free` cost goes; node-chasing stays.
 2. **Intrusive order list + open-addressing index**: orders live in a pool and are linked directly; the index is a flat, power-of-two table from ID to slot. Removes both allocations *and* the bucket modulo and most pointer chasing; a bigger rewrite of `PriceLevel` and `OrderBook`.
 3. **Flat price-level array indexed by tick**: replaces the `std::map` (~11%). AAPL rests orders across a wide price range, so it needs a sliding window or a sparse fallback, and it attacks the smaller share.
+
+## M4.8 Optimisation: pooled order-book nodes
+
+**What changed.** All of the book's container nodes (the `std::list` node of each resting order, its `unordered_map` index entry, and each `std::map` price level) now come from a per-book `NodeArena` (`include/lob/node_pool.hpp`) through a standard `PoolAllocator`. The arena keeps one LIFO free list per 16-byte size class, carved from 64 KiB chunks: allocating and freeing a node is a few instructions, with no locks and no `malloc`. The containers, their algorithms, the public interface and all tests are unchanged. On the AAPL day the pool peaks at 4.5 MiB (≈ 110 bytes per resting order at the 42,774-order peak).
+
+**How it was measured.** The baseline binaries were kept, and the before and after builds were run interleaved in A-B-B-A order (engine: 3 rounds, 6 runs each; latency: 2 runs each; pipeline: 2 rounds, 4 runs each), with the median per benchmark. Interleaving cancels the thermal drift found in M4.7. Absolute numbers depend on how warm the machine was; within each table, before and after are directly comparable.
+
+### Throughput (engine_bench, ns per message, median of 6 interleaved runs)
+
+| Workload | Before | After | Change |
+|---|---:|---:|---:|
+| **AAPL day, engine only, reconstruction stream** | 113.5 | 58.0 | **−49% (1.96×)** |
+| **AAPL day, engine only, matching stream** | 113.7 | 61.8 | **−46% (1.84×)** |
+| AAPL day, full replay layer, reconstruction | 147.5 | 82.0 | −44% |
+| AAPL day, full replay layer, matching | 146.4 | 87.7 | −40% |
+| Random mix | 86.4 | 39.7 | −54% |
+| Adds, 1 level per side | 59.1 | 28.7 | −51% |
+| Adds, 100 levels per side | 97.3 | 59.2 | −39% |
+| Adds, 10,000 levels per side | 189.3 | 129.8 | −31% |
+| Cancels, 100k resting orders in random order | 186.3 | 49.6 | −73% |
+| Market orders sweeping 1 level (per order = per trade) | 164.6 | 37.8 | −77% |
+| Market orders sweeping 10 levels (per order) | 1,560 | 253 | −84% |
+| Market orders sweeping 100 levels (per order) | 15,453 | 2,307 | −85% |
+
+These runs were taken on a warm machine (the cool M4.1 baseline was 93 ns for the first row). Pipeline runs below happened to be cool:
+
+### End to end and pipeline (pipeline_bench, ns per message, median of 4 interleaved runs)
+
+| Configuration | Before | After | Change | After, throughput |
+|---|---:|---:|---:|---:|
+| **Engine only (pre-mapped stream), single thread** | 93.4 | 47.4 | −49% | **21.1 M msg/s** |
+| End to end, single thread (per ITCH message) | 140.2 | 83.1 | −41% | 12.0 M msg/s |
+| End to end, two-thread pipeline, queue 4096 | 121.3 | 62.6 | −48% | 16.0 M msg/s |
+| Pre-mapped, two-thread pipeline, queue 4096 | 111.7 | 60.9 | −46% | 16.4 M msg/s |
+
+### Latency per message (latency_bench, ns; two interleaved runs each)
+
+| Workload | | Mean | p50 | p90 | p99 | p99.9 | p99.99 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| AAPL day, reconstruction | before | 87–88 | 83 | 125 | 209 | 295–335 | 1,263–1,295 |
+| | **after** | **42–46** | **42** | **83** | **125–167** | **209–419** | **751–1,135** |
+| AAPL day, matching | before | 88–89 | 83 | 125 | 209 | 295 | 1,167–2,591 |
+| | **after** | **43–47** | **42** | **83** | **125–167** | **209–503** | **751–919** |
+| Random mix | before | 66 | 42 | 125 | 335 | 1,631 | 3,167–3,231 |
+| | **after** | **30** | **41** | **42** | **125** | **335** | **591** |
+
+### Why each number moved
+
+- **The AAPL day is ~2× faster** because each order was two `malloc`s and two `free`s (M4.7: ~49% of samples), and those are now free-list pops and pushes. The remaining cost is mostly the hash index and the price map.
+- **Cancels (−73%) and sweeps (−77–85%) gain the most.** They are almost pure node removal: unlink, free, erase from the index. Freeing to the pool is a push onto a list. A just-freed node is then reused by the next add while it is still in cache.
+- **Adds with many price levels gain least (−31%)**: at 10,000 levels per side the cost is the `std::map` search, which pooling does not change. That is the flat price-level array's territory (not done; see "what I'd add next").
+- **The latency tail shrinks too**, most in the random mix (p99.9 1.6 µs → 335 ns, p99.99 3.2 µs → 591 ns): fewer trips into the allocator's slower paths. p99.9 on AAPL is noisier between runs (209–503 ns) than the medians.
+- **The pipeline's advantage grows from 1.16× to 1.33×** (140 → 83 single-threaded vs 121 → 63 pipelined). Matching got cheaper, so decode and map, which the pipeline moves to the intake thread, are a larger share (Amdahl). The handoff overhead (pre-mapped pipeline vs single) is ~13 ns per message.
+- **Memory:** the pool keeps its peak (4.5 MiB on AAPL) until the book is destroyed, instead of returning nodes to `malloc`. Fine for a book whose working set is its own peak; a book that grows once and stays small would want an explicit trim.
+
+### Also fixed: replay_cli validation cost
+
+M4.7 found `check_book` building description strings for every level and order on every check, even when nothing failed. They are now built only on failure. `replay_cli` on AAPL, one mode, `--check fast`: **0.80–0.84 s → 0.27 s** with byte-identical output. Both modes now take 0.42 s, including the engine speedup.

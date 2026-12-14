@@ -42,43 +42,45 @@ std::optional<std::string> check_book(const OrderBook& book) {
         for (auto it = levels.begin(); it != levels.end(); ++it) {
             const Price key = it->first;
             const PriceLevel& lvl = it->second;
-            const std::string where = side_name(side) + " level " + s(key);
+            // Error text is built only when a check fails: building it eagerly for
+            // every level and order made periodic checks dominate replay_cli (M4.7).
+            const auto where = [&] { return side_name(side) + " level " + s(key); };
 
             if (lvl.empty()) {
-                return where + ": empty level left in the book";
+                return where() + ": empty level left in the book";
             }
             if (lvl.price() != key) {
-                return where + ": level reports price " + s(lvl.price());
+                return where() + ": level reports price " + s(lvl.price());
             }
             if (prev_price && !(side == Side::Buy ? key < *prev_price : key > *prev_price)) {
-                return where + ": levels not sorted best-first (previous " + s(*prev_price) + ")";
+                return where() + ": levels not sorted best-first (previous " + s(*prev_price) + ")";
             }
             prev_price = key;
 
             Qty sum = 0;
             std::optional<std::uint64_t> prev_seq;
             for (auto o = lvl.begin(); o != lvl.end(); ++o) {
-                const std::string order = where + ", order " + u(o->id);
+                const auto order = [&] { return where() + ", order " + u(o->id); };
                 if (o->qty <= 0) {
-                    return order + ": non-positive remaining qty " + s(o->qty);
+                    return order() + ": non-positive remaining qty " + s(o->qty);
                 }
                 if (prev_seq && o->seq <= *prev_seq) {
-                    return order + ": FIFO violated (seq " + u(o->seq) + " after " + u(*prev_seq) + ")";
+                    return order() + ": FIFO violated (seq " + u(o->seq) + " after " + u(*prev_seq) + ")";
                 }
                 prev_seq = o->seq;
 
                 const OrderBook::Location* loc = book.find(o->id);
                 if (loc == nullptr) {
-                    return order + ": resting order missing from the index";
+                    return order() + ": resting order missing from the index";
                 }
                 if (loc->side != side || loc->level != it || &*loc->handle != &*o) {
-                    return order + ": index entry points somewhere else";
+                    return order() + ": index entry points somewhere else";
                 }
                 sum += o->qty;
                 ++orders_in_levels;
             }
             if (sum != lvl.total_qty()) {
-                return where + ": total_qty " + s(lvl.total_qty()) + " != sum of orders " + s(sum);
+                return where() + ": total_qty " + s(lvl.total_qty()) + " != sum of orders " + s(sum);
             }
         }
     }
@@ -192,18 +194,18 @@ std::optional<std::string> ConservationChecker::end(const OrderBook& book) {
     const std::array<Qty, 2> after{side_total(book, Side::Buy), side_total(book, Side::Sell)};
     const Side own = msg_.side;
     const Side opp = opposite(own);
-    const std::string what = std::string(to_string(msg_.type)) + " " + u(msg_.id) + ": ";
+    const auto what = [&] { return std::string(to_string(msg_.type)) + " " + u(msg_.id) + ": "; }; // only on failure
 
     if (rejected_ + accepted_ != 1) {
-        return what + "expected exactly one accept or reject, got " + s(accepted_) +
+        return what() + "expected exactly one accept or reject, got " + s(accepted_) +
                " accepts and " + s(rejected_) + " rejects";
     }
     if (rejected_ == 1) {
         if (traded_ != 0 || cancelled_requested_ != 0 || market_unfilled_ != 0 || reduce_events_ != 0) {
-            return what + "rejected message still traded, cancelled or reduced";
+            return what() + "rejected message still traded, cancelled or reduced";
         }
         if (after != before_ || book.order_count() != count_before_) {
-            return what + "rejected message changed the book";
+            return what() + "rejected message changed the book";
         }
         return std::nullopt;
     }
@@ -213,102 +215,102 @@ std::optional<std::string> ConservationChecker::end(const OrderBook& book) {
         const OrderBook::Location* loc = book.find(msg_.id);
         const Qty rested = loc ? loc->handle->qty : 0;
         if (cancelled_requested_ != 0 || market_unfilled_ != 0 || reduce_events_ != 0) {
-            return what + "limit order produced a cancel or reduce event";
+            return what() + "limit order produced a cancel or reduce event";
         }
         if (msg_.qty != traded_ + rested) {
-            return what + "qty " + s(msg_.qty) + " != traded " + s(traded_) + " + rested " + s(rested);
+            return what() + "qty " + s(msg_.qty) + " != traded " + s(traded_) + " + rested " + s(rested);
         }
         if (loc) {
             const PriceLevel& lvl = loc->level->second;
             if (loc->side != own || lvl.price() != msg_.price) {
-                return what + "remainder rested at the wrong side or price";
+                return what() + "remainder rested at the wrong side or price";
             }
             if (std::prev(lvl.end())->id != msg_.id) {
-                return what + "remainder is not at the back of its level";
+                return what() + "remainder is not at the back of its level";
             }
         }
         if (after[idx(own)] != before_[idx(own)] + rested ||
             after[idx(opp)] != before_[idx(opp)] - traded_) {
-            return what + "side totals not conserved";
+            return what() + "side totals not conserved";
         }
         break;
     }
     case MsgType::Market:
         if (book.contains(msg_.id)) {
-            return what + "market order rested";
+            return what() + "market order rested";
         }
         if (cancelled_requested_ != 0 || reduce_events_ != 0) {
-            return what + "market order produced a requested cancel or reduce";
+            return what() + "market order produced a requested cancel or reduce";
         }
         if (msg_.qty != traded_ + market_unfilled_) {
-            return what + "qty " + s(msg_.qty) + " != traded " + s(traded_) + " + unfilled " +
+            return what() + "qty " + s(msg_.qty) + " != traded " + s(traded_) + " + unfilled " +
                    s(market_unfilled_);
         }
         if (market_unfilled_ > 0 && after[idx(opp)] != 0) {
-            return what + "unfilled remainder cancelled while the opposite side still has " +
+            return what() + "unfilled remainder cancelled while the opposite side still has " +
                    s(after[idx(opp)]);
         }
         if (after[idx(own)] != before_[idx(own)] ||
             after[idx(opp)] != before_[idx(opp)] - traded_) {
-            return what + "side totals not conserved";
+            return what() + "side totals not conserved";
         }
         break;
     case MsgType::Cancel: {
         if (!cancel_target_qty_) {
-            return what + "accepted a cancel for an order that was not resting";
+            return what() + "accepted a cancel for an order that was not resting";
         }
         if (traded_ != 0 || market_unfilled_ != 0) {
-            return what + "cancel produced trades or a market cancel";
+            return what() + "cancel produced trades or a market cancel";
         }
         if (reduce_events_ != 0) {
-            return what + "cancel produced a reduce event";
+            return what() + "cancel produced a reduce event";
         }
         if (cancelled_requested_ != *cancel_target_qty_) {
-            return what + "cancelled " + s(cancelled_requested_) + " but " + s(*cancel_target_qty_) +
+            return what() + "cancelled " + s(cancelled_requested_) + " but " + s(*cancel_target_qty_) +
                    " was resting";
         }
         if (book.contains(msg_.id)) {
-            return what + "order still resting after cancel";
+            return what() + "order still resting after cancel";
         }
         const Side cs = cancel_target_side_;
         if (after[idx(cs)] != before_[idx(cs)] - cancelled_requested_ ||
             after[idx(opposite(cs))] != before_[idx(opposite(cs))]) {
-            return what + "side totals not conserved";
+            return what() + "side totals not conserved";
         }
         break;
     }
     case MsgType::Reduce: {
         if (!cancel_target_qty_) {
-            return what + "accepted a reduce for an order that was not resting";
+            return what() + "accepted a reduce for an order that was not resting";
         }
         if (traded_ != 0 || cancelled_requested_ != 0 || market_unfilled_ != 0) {
-            return what + "reduce produced trades or cancels";
+            return what() + "reduce produced trades or cancels";
         }
         if (reduce_events_ != 1 || reduced_ != msg_.qty) {
-            return what + "expected one reduce event of " + s(msg_.qty) + ", got " +
+            return what() + "expected one reduce event of " + s(msg_.qty) + ", got " +
                    s(reduce_events_) + " totalling " + s(reduced_);
         }
         const Qty expected = *cancel_target_qty_ - msg_.qty;
         if (reduce_reported_remaining_ != expected) {
-            return what + "reported remaining " + s(reduce_reported_remaining_) + " != " +
+            return what() + "reported remaining " + s(reduce_reported_remaining_) + " != " +
                    s(expected);
         }
         const OrderBook::Location* loc = book.find(msg_.id);
         if (expected == 0 && loc != nullptr) {
-            return what + "order still resting after reducing to zero";
+            return what() + "order still resting after reducing to zero";
         }
         if (expected > 0) {
             if (loc == nullptr || loc->handle->qty != expected) {
-                return what + "order missing or wrong qty after reduce";
+                return what() + "order missing or wrong qty after reduce";
             }
             if (loc->handle->seq != cancel_target_seq_) {
-                return what + "reduce changed the order's queue position";
+                return what() + "reduce changed the order's queue position";
             }
         }
         const Side cs = cancel_target_side_;
         if (after[idx(cs)] != before_[idx(cs)] - msg_.qty ||
             after[idx(opposite(cs))] != before_[idx(opposite(cs))]) {
-            return what + "side totals not conserved";
+            return what() + "side totals not conserved";
         }
         break;
     }

@@ -9,8 +9,8 @@ void OrderBook::add(OrderId id, Side side, Price price, Qty qty, Timestamp ts) {
     assert(!contains(id));
     assert(qty > 0);
 
-    // try_emplace constructs PriceLevel(price) only if the level is new.
-    const Levels::iterator lvl = levels_mut(side).try_emplace(price, price).first;
+    // try_emplace constructs PriceLevel(price, arena) only if the level is new.
+    const Levels::iterator lvl = levels_mut(side).try_emplace(price, price, arena_.get()).first;
     const PriceLevel::Handle h = lvl->second.push_back(id, qty, ts, next_seq_++);
     index_.emplace(id, Location{side, lvl, h});
 }

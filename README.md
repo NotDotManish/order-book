@@ -32,7 +32,7 @@ Sub-milestone detail: [docs/ROADMAP.md](docs/ROADMAP.md).
 - [x] M1: Simple engine (v0.1.0)
 - [x] M2: Correctness (v0.2.0)
 - [x] M3: Historical replay (v0.3.0)
-- [ ] M4: Performance and the lock-free queue (v0.4.0)
+- [x] M4: Performance and the lock-free queue (v0.4.0)
 - [ ] M5: Python and the market-making backtest (v0.5.0)
 - [ ] M6: Polish (v1.0.0)
 
@@ -125,17 +125,21 @@ The Python setup will be documented here when it lands.
 
 ## Benchmarks
 
-Single-threaded baseline, Apple M2, Release, Nasdaq ITCH sample day for AAPL (1.78M engine messages). Latency is per message; the clock resolves 42 ns.
+Apple M2 laptop, Release build, Nasdaq ITCH sample day for AAPL (1.78M engine messages). Latency is per message; the clock resolves 42 ns. "Before" is the M4.1 engine (heap-allocated nodes), "after" the M4.8 engine (pooled nodes), measured interleaved.
 
-| Configuration | Throughput | p50 | p99 | p99.9 |
+| Configuration | Throughput before → after | p50 | p99 | p99.9 |
 |---|---:|---:|---:|---:|
-| Engine, reconstruction stream | 10.7M msg/s | 83 ns | 209–251 ns | 335–503 ns |
-| Engine, matching stream | 10.6M msg/s | 83 ns | 251 ns | 543–583 ns |
-| End to end (decode + map + match), single thread | 7.1M ITCH msg/s | | | |
-| End to end, two-thread pipeline | 7.8–8.3M ITCH msg/s | | | |
-| Queue handoff, push → pop, paced 1M msg/s | | 125 ns | 5–16 µs | 0.4–1.2 ms |
+| **Engine, reconstruction stream** | 10.7 → **21.1M msg/s** | 83 → **42 ns** | 209 → **125–167 ns** | 295–335 → **209–419 ns** |
+| Engine, matching stream | 10.6 → ~19M msg/s | 83 → 42 ns | 209 → 125–167 ns | 295 → 209–503 ns |
+| End to end (decode + map + match), single thread | 7.1 → 12.0M ITCH msg/s | | | |
+| End to end, two-thread pipeline | 8.2 → 16.0M ITCH msg/s | | | |
+| Queue handoff, push → pop, paced 1M msg/s (M4.6) | | 125 ns | 5–16 µs | 0.4–1.2 ms |
 
-The pipeline is 1.10–1.17× faster end to end (matching is the bottleneck); the queue handoff itself costs ~100 ns, and saturated queueing delay follows Little's law. Low-load latency tails come from the back-off policy (spin, then yield): with pure spinning the handoff p99 drops to ~230 ns. Synthetic stress, method and caveats: [docs/BENCHMARKS.md](docs/BENCHMARKS.md). The before/after optimisation table lands later in M4.
+- **Profile-driven optimisation:** Instruments showed ~49% of engine time in `malloc`/`free` (two heap nodes per resting order). Pooling the book's nodes made the engine ~2× faster on the real day, and up to 6× on cancel- and sweep-heavy load.
+- **Pipeline:** 1.33× faster than single-threaded end to end; matching is the bottleneck. The queue handoff costs ~100 ns, and saturated queueing delay follows Little's law.
+- **Latency tails at low load** come from the back-off policy (spin, then yield): with pure spinning the handoff p99 drops to ~230 ns.
+
+Full before/after tables, method and caveats (including thermal drift on a fanless laptop): [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 
 ## Backtest results
 
@@ -155,5 +159,8 @@ Historical data is a public Nasdaq TotalView-ITCH 5.0 sample day from `emi.nasda
 - Coverage-guided fuzzing (libFuzzer) of the engine against the reference implementation
 - Market-order price protection (collars or a maximum sweep depth); market orders currently sweep the whole opposite side
 - Replay refinement: rank replayed queues by ITCH order reference number (Nasdaq entry time) rather than display time, which explains 99.79% of AAPL executions against 98.76% today
+- Intrusive order list and an open-addressing ID index: remove the remaining node-chasing and the hash's prime-modulo division (~21% of the remaining profile)
+- Flat price-level array indexed by tick (with a sliding window): replaces the `std::map` search that now dominates adds across many levels
+- Batched `head_` publication in the SPSC queue, and a busy-poll option for a dedicated matching core
 - Thread pinning for measurements on Linux (`pthread_setaffinity_np`, isolated cores); macOS only allows a performance-core hint
 - _More to come as milestones land._

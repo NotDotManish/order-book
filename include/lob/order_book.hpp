@@ -1,12 +1,15 @@
 #pragma once
 
 #include "lob/event_sink.hpp"
+#include "lob/node_pool.hpp"
 #include "lob/price_level.hpp"
 #include "lob/types.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -15,6 +18,10 @@ namespace lob {
 
 // Resting orders for one instrument: price levels per side plus an
 // order-ID -> location index.
+//
+// All container nodes (list nodes of resting orders, index entries, price
+// levels) come from a NodeArena owned by the book (M4.8), so adding and removing
+// orders does not call malloc/free in steady state.
 //
 // This is a passive data structure. It does no validation beyond assertions and
 // emits no events; the matching engine decides what may rest and reports
@@ -32,7 +39,7 @@ public:
         }
     };
     // begin() is the best price on both sides.
-    using Levels = std::map<Price, PriceLevel, PriceOrder>;
+    using Levels = std::map<Price, PriceLevel, PriceOrder, PoolAllocator<std::pair<const Price, PriceLevel>>>;
 
     // Where a resting order lives. Both iterators stay valid until that order
     // (or, for `level`, the whole level) is erased: std::map and std::list are
@@ -49,6 +56,15 @@ public:
         Price price;
         Qty qty;
     };
+
+    OrderBook() = default;
+    // Not copyable: the copies' nodes would come from this book's arena. Movable:
+    // the arena is on the heap, so the moved-to book's containers still point at
+    // it. A moved-from book may only be destroyed.
+    OrderBook(const OrderBook&) = delete;
+    OrderBook& operator=(const OrderBook&) = delete;
+    OrderBook(OrderBook&&) noexcept = default;
+    OrderBook& operator=(OrderBook&&) = delete;
 
     // Rest a new order at the back of its price level's queue.
     // Preconditions: !contains(id), qty > 0. O(log L) in the number of levels.
@@ -85,6 +101,8 @@ public:
     [[nodiscard]] std::size_t order_count() const noexcept { return index_.size(); }
     [[nodiscard]] std::size_t level_count(Side side) const noexcept { return levels(side).size(); }
     [[nodiscard]] bool empty() const noexcept { return index_.empty(); }
+    // Memory the book's node pool has reserved from the system (its peak footprint).
+    [[nodiscard]] std::size_t pool_bytes_reserved() const noexcept { return arena_->bytes_reserved(); }
 
     // Read-only access to the level maps for invariant checks and tests.
     [[nodiscard]] const Levels& bids() const noexcept { return bids_; }
@@ -99,9 +117,14 @@ private:
     [[nodiscard]] Levels& levels_mut(Side side) noexcept { return side == Side::Buy ? bids_ : asks_; }
     [[nodiscard]] static BookLevel best_of(const Levels& levels) noexcept;
 
-    Levels bids_{PriceOrder{.descending = true}};
-    Levels asks_{PriceOrder{.descending = false}};
-    std::unordered_map<OrderId, Location> index_;
+    using Index = std::unordered_map<OrderId, Location, std::hash<OrderId>, std::equal_to<OrderId>,
+                                     PoolAllocator<std::pair<const OrderId, Location>>>;
+
+    // Declared first: destroyed after the containers that return nodes to it.
+    std::unique_ptr<NodeArena> arena_ = std::make_unique<NodeArena>();
+    Levels bids_{PriceOrder{.descending = true}, Levels::allocator_type(arena_.get())};
+    Levels asks_{PriceOrder{.descending = false}, Levels::allocator_type(arena_.get())};
+    Index index_{Index::allocator_type(arena_.get())};
     std::uint64_t next_seq_ = 0; // arrival counter for RestingOrder::seq
 };
 
