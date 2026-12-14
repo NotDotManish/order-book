@@ -186,3 +186,28 @@ Both also broke the golden test. A suite that passes on broken code would show n
 - **One test binary vs one per file.** One binary links faster and keeps CMake short. Per-test filtering still works through ctest or `--gtest_filter`.
 - **`find_package(GTest)` (system install) vs `FetchContent`.** `FetchContent` needs no system install and pins the exact version, which the brief requires. The cost is a download on the first configure of each preset.
 - **Scratch checks during M1.3–M1.7.** Building the framework last followed the roadmap, but it meant checks were rewritten each step and not committed until now. For future milestones, tests land in the same sub-milestone as the code.
+
+## M2: Correctness
+
+### M2.1 Naive reference implementation
+
+**Chosen.** `tests/reference_engine.hpp` holds a test-only `ReferenceEngine` with the same `process(OrderMsg)` and `EventSink` interface as `MatchingEngine`.
+- **Book:** one `std::vector` of every resting order, both sides, in arrival order.
+- **Next order to trade:** a linear scan for the best price, with a *strict* "better" comparison so the earliest order wins a tie. Price-time priority is stated directly as the selection rule, not delivered by a data structure.
+- **Everything else:** top of book, snapshots and cancel are also linear scans.
+- **Independence:** it shares only `types.hpp` and `event_sink.hpp` with the real engine, none of `OrderBook`, `PriceLevel` or the matching loop. Its header restates the spec (validation order, event order, rest vs cancel).
+
+`tests/book_snapshot.hpp` defines `BookSnapshot`: per side, levels best first, each with `(id, remaining qty)` in FIFO order. One equality check compares level prices, aggregate quantities, queue order and per-order remaining quantity. Both engines produce it: the real one from its maps through `snapshot(const OrderBook&)`, the reference by sorting distinct prices.
+
+**Verification.**
+- 5 hand-specified tests on the reference alone.
+- The `basic.csv` fixture run through both engines, requiring identical events and identical snapshots after **every** message.
+- A deliberate bug (ties going to the *latest* order) failed 3 tests, including the engine-versus-reference comparison.
+
+**Alternatives and trade-offs.**
+- **Reference shares code with the engine** (say, the same `PriceLevel`). Less code, but a shared bug would appear in both and the comparison would pass. The value of a differential test comes from independent implementations, so the reference reuses only the interface.
+- **Reference as a "slightly simpler" fast engine** (say, sorted vectors of levels). It would be faster for M2.2's millions of messages, but more cleverness means less obviously correct. I chose clarity, and M2.2 controls cost by keeping the random books shallow (bounded price range and cancel-heavy flow), which keeps n small.
+- **Compare only trades** vs full events plus snapshots. Trades alone would miss a wrong resting quantity, a wrong FIFO order that hasn't traded yet, a missing top-of-book event, or a wrong reject reason. The snapshot comparison catches book-state bugs at the message that causes them, not thousands of messages later.
+- **Location:** `tests/`, not `lob`. It's a test oracle and must never be linked into the product.
+
+**Complexity:** O(n) per fill and O(n) per cancel or top-of-book query. A snapshot is O(n·L + L log L). This is fine for test-sized books.
