@@ -59,6 +59,6 @@ Progress is tracked by milestone only.
 **Done when:** a plot plus a short write-up explains the strategy's profitability and inventory risk.
 
 ## M6: Polish (v1.0.0)
-- [ ] M6.1 README finalised
+- [x] M6.1 README finalised
 - [ ] M6.2 clang-format across the repo; dead code removed; consistent naming; warning-free build
 - [ ] M6.3 Optional: GitHub Actions build + test (debug + tsan)
