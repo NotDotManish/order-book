@@ -32,7 +32,31 @@ std::vector<BookLevel> top_n(const Levels& levels, std::size_t n) {
     return out;
 }
 
+template <class Levels, class Index>
+OrderBook::Fill fill_front_of_best(Levels& levels, Index& index, Qty max_qty) {
+    assert(!levels.empty());
+    assert(max_qty > 0);
+
+    const auto best = levels.begin();
+    PriceLevel& lvl = best->second;
+    const RestingOrder& front = lvl.front();
+    const OrderBook::Fill fill{front.id, lvl.price(), std::min(max_qty, front.qty)};
+
+    if (lvl.fill_front(fill.qty)) {
+        index.erase(fill.resting_id); // fully filled: no longer resting
+    }
+    if (lvl.empty()) {
+        levels.erase(best); // no index entry can point here any more
+    }
+    return fill;
+}
+
 } // namespace
+
+OrderBook::Fill OrderBook::fill_best(Side resting_side, Qty max_qty) {
+    return resting_side == Side::Buy ? fill_front_of_best(bids_, index_, max_qty)
+                                     : fill_front_of_best(asks_, index_, max_qty);
+}
 
 void OrderBook::add(OrderId id, Side side, Price price, Qty qty, Timestamp ts) {
     assert(!contains(id));

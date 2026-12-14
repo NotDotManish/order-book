@@ -34,9 +34,23 @@ public:
         PriceLevel::Handle handle;
     };
 
+    // Result of one fill against the front of the best level.
+    struct Fill {
+        OrderId resting_id;
+        Price price;
+        Qty qty;
+    };
+
     // Rest a new order at the back of its price level's queue.
     // Preconditions: !contains(id), qty > 0. O(log L) in the number of levels.
     void add(OrderId id, Side side, Price price, Qty qty, Timestamp ts = 0);
+
+    // Fill up to `max_qty` against the oldest order at the best price on
+    // `resting_side`. Keeps the book consistent: a fully filled order leaves the
+    // index, and an emptied level is erased. Does not check prices; the caller
+    // decides whether the incoming order crosses.
+    // Preconditions: that side is non-empty, max_qty > 0. O(1) amortised.
+    Fill fill_best(Side resting_side, Qty max_qty);
 
     // Best level on each side; BookLevel::empty() if that side has no orders. O(1).
     [[nodiscard]] BookLevel best_bid() const noexcept;
