@@ -6,7 +6,7 @@ Progress is tracked by milestone only.
 - [x] M1.1 Repo skeleton: CMake (C++20), presets, folder layout, `.gitignore`, `.clang-format`, README stub, empty ROADMAP/DESIGN docs
 - [x] M1.2 Core types: `Side`, `MsgType`, `OrderMsg`, `Trade`, `EventSink` interface
 - [x] M1.3 `PriceLevel`: FIFO queue of resting orders plus aggregate volume
-- [ ] M1.4 `OrderBook`: bids/asks as `std::map` (bids descending), order-ID → location index, add resting limit order, best bid/ask, depth query
+- [x] M1.4 `OrderBook`: bids/asks as `std::map` (bids descending), order-ID → location index, add resting limit order, best bid/ask, depth query
 - [ ] M1.5 Limit order matching: price-time priority, partial fills, multi-level sweep, remainder rests
 - [ ] M1.6 Market orders: sweep until filled or book empty; unfilled remainder is cancelled (never rests)
 - [ ] M1.7 O(1) cancel via the ID index; clean rejects for unknown or duplicate IDs
