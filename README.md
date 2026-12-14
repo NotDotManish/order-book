@@ -39,7 +39,7 @@ Sub-milestone detail: [docs/ROADMAP.md](docs/ROADMAP.md).
 - [x] M3: Historical replay (v0.3.0)
 - [x] M4: Performance and the lock-free queue (v0.4.0)
 - [x] M5: Python and the market-making backtest (v0.5.0)
-- [ ] M6: Polish (v1.0.0)
+- [x] M6: Polish (v1.0.0)
 
 ## Build and run
 
@@ -59,7 +59,7 @@ cmake --preset release && cmake --build --preset release && ctest --preset relea
 | `python` | release plus the pybind11 module, built against `.venv` |
 
 Code style is `.clang-format` (LLVM-based, 100 columns); format everything with
-`git ls-files '*.cpp' '*.hpp' | xargs clang-format -i`. Builds are warning-free under `-Wall -Wextra -Wpedantic` in every preset.
+`git ls-files '*.cpp' '*.hpp' | xargs clang-format -i`. Builds are warning-free under `-Wall -Wextra -Wpedantic` in every preset, with Apple Clang on macOS and with GCC and Clang on Linux. GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) builds and tests the `debug` and `tsan` presets with GCC and Clang on Ubuntu on every push.
 
 ### Tests
 
