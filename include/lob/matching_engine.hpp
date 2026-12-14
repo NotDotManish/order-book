@@ -13,7 +13,8 @@ namespace lob {
 // Event order for one message:
 //   rejected:  on_rejected only (book unchanged)
 //   accepted:  on_accepted, then on_trade per fill (in fill order),
-//              then on_top_of_book if the best bid or ask changed.
+//              then on_cancelled(MarketUnfilled) for a market order's unfilled
+//              remainder, then on_top_of_book if the best bid or ask changed.
 class MatchingEngine {
 public:
     // The sink must outlive the engine.
@@ -25,8 +26,14 @@ public:
 
 private:
     void process_limit(const OrderMsg& msg);
+    void process_market(const OrderMsg& msg);
 
-    // Fill `msg` against the opposite side while it crosses. Returns unfilled qty.
+    // Checks shared by limit and market orders. Emits on_rejected and returns
+    // false if the message is invalid.
+    bool validate_new(const OrderMsg& msg);
+
+    // Fill `msg` against the opposite side while it crosses (a market order
+    // crosses every level). Returns the unfilled qty.
     Qty match(const OrderMsg& msg);
 
     OrderBook book_;

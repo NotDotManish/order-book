@@ -101,3 +101,18 @@ Each entry: what was chosen, the alternatives, and the trade-off.
 - **Top-of-book: compare before and after vs track changes inside the loop.** Comparing two `TopOfBook` snapshots costs two O(1) calls per message and can't miss a case. Tracking inside the loop is a micro-optimisation to revisit only if M4 profiling flags it.
 - **Duplicate = "currently resting" vs "ever seen".** Remembering every ID ever seen would also catch reuse of a filled or cancelled ID, but that set grows forever. Real feeds (including LOBSTER) give unique IDs, so the resting check is what's needed to protect the index.
 - **No self-trade prevention.** Out of scope. Noted under "What I'd add next".
+
+### M1.6 Market orders
+
+**Chosen.**
+- A market order uses the same `match()` loop as a limit order, but skips the price check. It sweeps the opposite side until it's filled or that side is empty.
+- Any remainder gets `on_cancelled(id, remaining, CancelReason::MarketUnfilled)` and **never rests**.
+- Validation is shared with limit orders through `validate_new`: quantity ≤ 0 is rejected, a resting duplicate ID is rejected, and the price is ignored.
+- Event order: `on_accepted`, then each `on_trade`, then `on_cancelled` if anything is left, then `on_top_of_book` if the best bid or ask changed.
+- Cost: O(F), where F is the number of fills. Nothing rests, so there's no map insert.
+
+**Alternatives and trade-offs.**
+- **Treat a market order as a limit at ±infinity.** That would reuse `process_limit` completely, but the remainder would then *rest* at an absurd price, which is exactly what must never happen. An explicit `is_market` flag inside one shared loop keeps a single copy of the matching code, while leaving the rest-or-cancel decision with the caller.
+- **Reject a market order into an empty book** instead of accepting and cancelling it. The message was well-formed; the book just had no liquidity. Accept plus `MarketUnfilled` cancel separates "your message was bad" (`on_rejected`) from "nothing to trade against" (`on_cancelled`). That distinction matters for M5 metrics and M2.4's edge cases.
+- **Allow a market order to reuse a resting ID.** It never enters the index, so the book wouldn't be corrupted. But a trade could then carry the same ID as aggressor and resting order, which makes fill attribution ambiguous. Rejecting is cheap (one hash lookup).
+- **Price protection (collars or a max sweep depth).** Real venues cap how far a market order can sweep, to stop a thin book causing a disastrous fill. That's out of scope and noted under "What I'd add next".

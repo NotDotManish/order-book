@@ -67,4 +67,5 @@ Historical data comes from the LOBSTER free samples. Raw data is not redistribut
 ## Limitations and what I'd add next
 
 - Self-trade prevention (an order can currently trade against a resting order from the same participant)
+- Market-order price protection (collars or a maximum sweep depth); market orders currently sweep the whole opposite side
 - _More to come as milestones land._
