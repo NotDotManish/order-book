@@ -794,3 +794,27 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
 - **A rule-based fill model in Python** ("filled when the market trades through my price", optionally with a queue estimate). Ignores the engine, which the spec requires, and has to approximate queue position that the engine knows exactly.
 - **Ignoring feed orders priced through a quote.** Simpler, but biased: it drops the adverse fills.
 - **Letting the strategy take liquidity.** Not supported: the replay can't express an aggressor that wasn't in the data without inventing impact. A market-making strategy is passive by design.
+
+### M5.5 Backtest metrics
+
+**Chosen.** `python/lob_backtest/metrics.py`; definitions in [BACKTEST.md](BACKTEST.md#metrics).
+
+- **Average-cost P&L accounting** (realised on reduction, unrealised against average cost). Its sum equals cash + inventory × mid by construction, which a test asserts on a random fill sequence. The split matters for reading results: realised P&L alone would hide a losing position still open, and mark-to-market alone wouldn't show whether losses came from round trips or from the final inventory.
+- **Spread capture vs inventory P&L.** Edge per fill = signed distance from the mid *just before* the fill. This separates "did the strategy earn the spread?" from "did holding inventory cost it?", which is the question a market maker's P&L is about.
+- **Exact markouts from a second, strategy-free replay.** The backtest only stops every `step_ms`, so the mid one second after a fill isn't available there. A reconstruction replay with checks off, stepped to each `t − 1 ns` and `t + h` in sorted order, gives the exact feed mid at every query (31k queries for AAPL in 0.25 s). It's valid because M5.4 showed the strategy-free book equals the feed side of the backtest's book.
+- **Share-weighted per-share figures** (edge, markouts, P&L per share), so a 5-share fill doesn't count as much as a 100-share one.
+- **Tests:**
+  - average cost through adds, reductions and flips
+  - realised + unrealised = mark-to-market for several marks
+  - max drawdown
+  - mids at known fixture times
+  - edge and markouts of hand-built buy and sell fills worked out from the fixture's book by hand
+  - the accounting identities on a fixture backtest
+
+  Dropping the average-cost reset on a flip, or the markout sign, fails tests.
+
+**Alternatives.**
+- **FIFO lot accounting.** It gives the same total but different realised/unrealised splits. Average cost is standard for market-making inventory, where the order of lots has no meaning.
+- **Markouts from the 1 s samples** (`merge_asof` to the next step). Simpler, but ±1 s error on a 1 s horizon is meaningless.
+- **Markouts against the next trade price.** Noisy (bid/ask bounce); the mid is the standard reference.
+- **Sharpe ratio.** One trading day of intraday P&L isn't a meaningful sample for an annualised ratio. Drawdown and inventory statistics describe this day's risk without pretending otherwise.

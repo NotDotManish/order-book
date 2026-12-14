@@ -4,16 +4,13 @@
         data/raw/itch/AAPL.itch --half-spread-cents 1 --size 100 --skew 0.02 --max-inventory 1000
 
 Prints the replay's validation (the feed must be unaffected by the strategy),
-the strategy's fills and inventory, and a rough P&L marked at the last mid.
-Full metrics (realised/unrealised P&L, markouts) come with M5.5.
+how the strategy's quotes were filled, and the metrics: P&L (realised,
+unrealised; spread capture vs inventory), markouts, inventory risk.
 """
 
 import argparse
 
-import lob
-from lob_backtest import QuoteParams, run_backtest
-
-TICK = 10_000  # ITCH price units per dollar
+from lob_backtest import QuoteParams, compute_metrics, format_summary, run_backtest
 
 
 def main():
@@ -36,21 +33,11 @@ def main():
           f"{s['matched']:,} of {s['feed_executions']:,} feed executions matched exactly")
     print(f"  strategy            {res.messages_sent:,} messages, {s['strategy_rejects']} rejects, "
           f"{len(res.samples):,} requote steps")
-    print(f"  fills               {s['strategy_fills']:,} ({s['strategy_fill_shares']:,} shares): "
+    print(f"  fill sources        {s['strategy_fills']:,} ({s['strategy_fill_shares']:,} shares): "
           f"{s['strategy_fills_on_executions']:,} ahead of executions, "
           f"{s['strategy_fills_on_crossing_adds']:,} by crossing feed orders; "
           f"{s['strategy_orders_crossed_out']:,} quotes crossed out")
-    if not res.fills.empty:
-        bought = res.fills[res.fills.side == "BUY"].qty.sum()
-        sold = res.fills[res.fills.side == "SELL"].qty.sum()
-        print(f"  volume              bought {bought:,}, sold {sold:,} shares")
-    inv = res.samples.inventory
-    print(f"  inventory           final {res.inventory:+,}, max |inventory| {inv.abs().max():,} "
-          f"(limit {params.max_inventory:,})")
-    last = res.samples.dropna().iloc[-1]
-    mid = (last.bid + last.ask) / 2
-    pnl = (res.cash + res.inventory * mid) / TICK
-    print(f"  rough P&L           ${pnl:,.2f} (cash + inventory at the last sampled mid; no fees)")
+    print(format_summary(compute_metrics(res, args.file)))
 
 
 if __name__ == "__main__":
