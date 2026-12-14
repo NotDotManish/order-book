@@ -8,7 +8,7 @@ Order intake is decoupled from matching by a lock-free queue, and the engine is 
 ## Features
 
 - Price-time priority matching for **limit**, **market** and **cancel** orders
-- Replay of **historical exchange data** (LOBSTER)
+- Replay of **historical exchange data** (Nasdaq TotalView-ITCH 5.0)
 - Order intake decoupled from matching with an **SPSC lock-free queue**
 - **Benchmarked and profiled** for throughput and latency
 - **Python bindings** (pybind11) used to backtest a **market-making strategy** and analyse its profitability and inventory risk
@@ -19,7 +19,7 @@ Stack: C++20, CMake, GoogleTest, Google Benchmark, pybind11, Python.
 
 ```
  data source ──► parser ──► OrderMsg ──► [SPSC queue] ──► MatchingEngine ──► OrderBook
- (CSV / LOBSTER / synthetic)                                    │
+ (CSV / ITCH / synthetic)                                       │
                                                                 ▼
                                                   EventSink: trades, accepts, cancels,
                                                   rejects, top-of-book ──► logs / metrics / Python
@@ -70,6 +70,14 @@ Format: one order per line, `type,id,side,price,qty[,ts]`.
 - Fields a type doesn't use may be left empty, e.g. `M,9,S,,50` or `C,5`.
 - `#` starts a comment.
 
+### Historical data (Nasdaq ITCH)
+
+```sh
+data/fetch_itch_sample.sh AAPL   # download (4.8 GB), verify, extract one symbol into data/raw/itch/
+```
+
+See [data/README.md](data/README.md) for the format, checksums and what is (not) committed.
+
 `replay_cli`, `pipeline` and the Python setup will be documented here as they land.
 
 ## Benchmarks
@@ -86,7 +94,7 @@ See [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Data
 
-Historical data comes from the LOBSTER free samples. Raw data is not redistributed; see [data/README.md](data/README.md).
+Historical data is a public Nasdaq TotalView-ITCH 5.0 sample day from `emi.nasdaq.com`. Raw data is not redistributed and no real ITCH bytes are committed; test fixtures are hand-written in ITCH format. See [data/README.md](data/README.md) for download steps.
 
 ## Limitations and what I'd add next
 

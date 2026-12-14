@@ -32,9 +32,9 @@ Each entry: what was chosen, the alternatives, and the trade-off.
 
 **Alternatives and trade-offs.**
 - **Signed vs unsigned quantity.** With an unsigned quantity, a bad input of −5 wraps to about 1.8×10¹⁹ and looks valid. A signed one lets the engine reject `qty <= 0` explicitly (M2.4). The one bit of range we lose is irrelevant.
-- **`int64` vs `int32` quantity.** `int32` would shrink `OrderMsg` to 32 bytes, which divides evenly into a 64- or 128-byte cache line, and every LOBSTER size fits. But aggregate level volumes and P&L sums need 64 bits, and mixing widths invites overflow bugs. I kept one 64-bit type for now. Packing is an M4 candidate *if* the profile shows queue or memory bandwidth matters. The `sizeof == 40` assert makes any layout change deliberate.
+- **`int64` vs `int32` quantity.** `int32` would shrink `OrderMsg` to 32 bytes, which divides evenly into a 64- or 128-byte cache line. ITCH sends share counts as `uint32` (up to 4.29×10⁹, above `int32`'s 2.1×10⁹), but after the M2.4 cap of 10⁹ every accepted quantity would fit. But aggregate level volumes and P&L sums need 64 bits, and mixing widths invites overflow bugs. I kept one 64-bit type for now. Packing is an M4 candidate *if* the profile shows queue or memory bandwidth matters. The `sizeof == 40` assert makes any layout change deliberate.
 - **Plain struct vs `std::variant` per message type.** A single flat struct with a `type` tag is trivially copyable, has a fixed size and needs no visitation, which suits a ring buffer. The cost is fields that some types ignore: `price` for Market, and everything except `id` for Cancel.
-- **Cancel semantics.** `Cancel` is always a full cancel. LOBSTER partial cancels (type 2) arrive in M3, and the plan is to add a `MsgType` value rather than overload `Cancel`'s `qty`. That's additive, so existing code doesn't change.
+- **Cancel semantics.** `Cancel` is always a full cancel. Partial reductions arrive with the feed in M3: ITCH's `X` (partial cancel) and the `E`/`C` executions in reconstruction mode, after the M3.1 switch from LOBSTER to ITCH. The plan is to add a `MsgType` value rather than overload `Cancel`'s `qty`. That's additive, so existing code doesn't change.
 - **`EventSink` with virtual dispatch vs a template parameter.** Virtual dispatch keeps the engine a single non-template class, so it compiles fast, has readable errors, and lets you swap the sink at runtime (log sink, test recorder, Python bridge). It costs an indirect call per event and blocks inlining. CLAUDE.md defers that decision to M4 profiling. The callbacks take only plain types, so switching to a template parameter later changes only the engine's declaration, not the sinks.
 - **Default no-op callbacks vs pure virtual.** With defaults, a test sink that only records trades is a few lines, and a bare `EventSink` works as a null sink. The risk is a misspelt override silently doing nothing, which is why every override in the codebase uses `override`.
 - **Top-of-book representation.** An empty side is `qty == 0`, not a sentinel price or a `std::optional`. It's trivially copyable, cheap to compare, and can't be confused with a real level, since a resting level always has `qty > 0`.
@@ -103,7 +103,7 @@ Each entry: what was chosen, the alternatives, and the trade-off.
 - **Trade price = aggressor's limit or midpoint.** Price-time priority markets print at the resting price: the maker set that price first, and the taker receives any improvement. A buy at 105 against an ask at 100 trades at 100.
 - **One trade event per level instead of per resting order.** Fewer events, but it loses who was filled, which M5's strategy fills and markouts need.
 - **Top-of-book: compare before and after vs track changes inside the loop.** Comparing two `TopOfBook` snapshots costs two O(1) calls per message and can't miss a case. Tracking inside the loop is a micro-optimisation to revisit only if M4 profiling flags it.
-- **Duplicate = "currently resting" vs "ever seen".** Remembering every ID ever seen would also catch reuse of a filled or cancelled ID, but that set grows forever. Real feeds (including LOBSTER) give unique IDs, so the resting check is what's needed to protect the index.
+- **Duplicate = "currently resting" vs "ever seen".** Remembering every ID ever seen would also catch reuse of a filled or cancelled ID, but that set grows forever. Real feeds give unique IDs: ITCH order reference numbers are day-unique, and on the M3.1 AAPL sample no add or replace reused a live reference. So the resting check is what's needed to protect the index.
 - **No self-trade prevention.** Out of scope. Noted under "What I'd add next".
 
 ### M1.6 Market orders
@@ -273,7 +273,7 @@ Per 20k-message run: about 4k–9k trades, up to 59 levels per side, queues up t
   - a filled order left in the index: *index has 2 entries but the book holds 1 orders* (#7)
   - a sell limit not crossing at an equal price: *crossed book: best bid 9992 >= best ask 9992* (#173)
 
-**The `seq` field (revises M1.3).** `RestingOrder` gained a book-wide arrival counter, assigned in `OrderBook::add`. That's 8 bytes more per order (now 32 bytes), with no other cost. Without it FIFO can't be verified: source timestamps can tie (several LOBSTER messages share a nanosecond timestamp) or go backwards, so "ts non-decreasing" would be neither necessary nor sufficient. `PriceLevel::push_back` asserts that `seq` increases.
+**The `seq` field (revises M1.3).** `RestingOrder` gained a book-wide arrival counter, assigned in `OrderBook::add`. That's 8 bytes more per order (now 32 bytes), with no other cost. Without it FIFO can't be verified: source timestamps can tie (measured in M3.1: 4.6% of the AAPL ITCH day's messages share the previous message's nanosecond timestamp) or go backwards, so "ts non-decreasing" would be neither necessary nor sufficient. `PriceLevel::push_back` asserts that `seq` increases.
 
 **Alternatives and trade-offs.**
 - **Checks inside the engine behind `#ifndef NDEBUG`.** That's always on in Debug builds with zero cost in Release, but it mixes verification into the hot path's code and can't be switched on for a Release replay. As separate tools, they're opt-in anywhere: tests, `replay_cli --check` in M3, or debug runs.
@@ -294,7 +294,7 @@ Per 20k-message run: about 4k–9k trades, up to 59 levels per side, queues up t
 **Behaviour change: a maximum order quantity.**
 - **The bug:** level totals, and the checker's side totals, are sums of `int64` quantities. Two orders of about `INT64_MAX/2` at one price overflowed `int64`, which is **undefined behaviour**. I wrote the test first, and the `asan` preset's UBSan reported `signed integer overflow … price_level.hpp:42` (`total_qty_ += qty`).
 - **The fix:** `kMaxOrderQty = 10⁹` in `types.hpp`. The engine rejects `qty > kMaxOrderQty` as `InvalidQty`, reusing the existing reason, so there's no new enum value. The reference engine's spec and the random generator were updated too: a new "oversized" invalid case, with the generator hash re-pinned.
-- **Why 10⁹:** overflowing a level then needs more than 9.2×10⁹ resting orders at one price, which can't fit in memory, so the sums can't overflow on any reachable input. 10⁹ is also far above real order sizes (LOBSTER sizes are in shares, typically 1–10⁴).
+- **Why 10⁹:** overflowing a level then needs more than 9.2×10⁹ resting orders at one price, which can't fit in memory, so the sums can't overflow on any reachable input. 10⁹ is also far above real order sizes. Measured on the M3.1 AAPL ITCH sample (adds and replaces): median 100 shares, p99 1,000, max 147,400.
 - **Alternatives:**
   - checked addition (`__builtin_add_overflow`) on every update: extra branches on the hot path, and still no good answer when it trips
   - `__int128` totals: wider data and slower arithmetic
@@ -304,3 +304,40 @@ Per 20k-message run: about 4k–9k trades, up to 59 levels per side, queues up t
 - **Prices need no cap:** the engine only *compares* prices and never adds them, so `INT64_MAX` is safe, and a test proves it. P&L arithmetic in M5 will need its own range reasoning.
 
 **M2 result.** After the cap, the differential test (with invariants on every message) ran **7.2M messages in Release and 2.16M under ASan+UBSan with zero mismatches and zero violations**. With that, M2 is complete and the version is now 0.2.0.
+
+## M3: Historical replay
+
+### M3.1 Dataset: from LOBSTER to Nasdaq TotalView-ITCH 5.0
+
+**Change of dataset.** The brief specified the LOBSTER free sample, but:
+- it's no longer freely downloadable: the old sample URLs now serve the site's web page, and samples go through a request and approval flow
+- LOBSTER's current *Trial and Sample Data Terms and Conditions* forbid sharing the data in repositories (§4.3, §5f) and publicly posting "results, tables, figures, statistics … derived from the Data" (§5b)
+
+That rules out both committing a fixture slice and publishing replay benchmarks or backtest plots. Nasdaq publishes **TotalView-ITCH 5.0** sample days at `emi.nasdaq.com/ITCH/`. That's the raw order-level feed LOBSTER is itself derived from. I found no licence for those files, and secondhand sources say historical ITCH is "not eligible for redistribution". So the policy, agreed with the project owner, is:
+- **no real ITCH bytes are committed**; fixtures are hand-written in ITCH format
+- aggregate results (statistics, benchmarks, backtest plots) may be published
+
+**Chosen.**
+- `include/lob/itch_framing.hpp`:
+  - big-endian helpers (`be16`, `be32`, `be48`, `be64`)
+  - the 11-byte header (`read_header`) and a per-type length table taken from the spec
+  - `stock_field`, which strips the space padding from symbols
+  - `FrameReader`, which streams 2-byte-length-prefixed messages from a `FILE*` through a large buffer and returns a `span` into it
+- `apps/itch_extract` keeps market-wide messages (locate 0) plus one symbol's messages. It learns the symbol's locate from its `R` stock directory message, keeps the original order and framing, and prints counts per type. It reads stdin, so the 11.2 GB uncompressed day streams through `gunzip -c` and is never stored. That takes about 20 s for 368M messages.
+- `data/fixtures/itch/make_fixtures.py` (standard library only) writes a 30-message invented session (`TEST` plus `OTHR`) covering every book-affecting type and several irrelevant ones, along with the expected `itch_extract TEST` output, which a ctest compares byte for byte.
+- `data/fetch_itch_sample.sh` downloads the file, checks its exact size, runs `gzip -t` (the CRC over the whole day) and checks a pinned SHA-256, then extracts the symbol.
+
+**Alternatives.**
+- **Keep LOBSTER and stay private.** Real-data results could never be published, which defeats the point of the benchmark and backtest write-ups.
+- **The smaller Nasdaq BX or PSX ITCH days** (0.4–1.7 GB). They download faster, but their books are thin, so matching and backtest results would mean less.
+- **Read `.gz` directly in C++ with zlib.** That's a new dependency, outside the approved list. Piping through the system `gunzip` costs nothing, and `gunzip` turns out to be the bottleneck anyway.
+- **Commit a short slice of real AAPL messages.** That's the most realistic fixture, but redistribution is unclear. Hand-written messages exercise the same code paths and are documented message by message.
+- **`mmap` the file instead of `fread` into a buffer.** It's faster for random access, but it can't read from a pipe, and the extract has to stream through `gunzip`. The decode-only replay in M3.5 can revisit this.
+
+**What the profile established** (see `data/README.md` for the numbers):
+- **zero** references to unknown orders, and **zero** executions or cancels larger than the resting size; the book is empty at the end of the day. ITCH days start from an empty book, so M3.3 needs no seeding. That was the main open problem with LOBSTER.
+- 4.6% of messages share their predecessor's timestamp, which is real-data support for the arrival-sequence FIFO check (M2.3) over timestamps.
+- prices span $0.0001 to $199,999.99, presumably placeholder quotes. They're harmless to the engine, which only compares prices, but anything that does *arithmetic* on prices (mid-price, P&L in M5) must handle them.
+- replaces (`U`) are 7% of messages and sometimes *increase* size (1,257 times). Mapping a replace to "cancel + new order" also matches Nasdaq's rule that a replace loses time priority.
+
+**Download note.** Nasdaq throttles each connection (0.2–0.4 MB/s). Six parallel `curl -r` byte ranges ran at about 3–20 MB/s combined. The joined file passed size, `gzip -t` and SHA-256 checks. Nasdaq's `.md5sum` files return 404 over HTTPS, hence the pinned SHA-256.

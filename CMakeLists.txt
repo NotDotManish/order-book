@@ -75,6 +75,7 @@ add_library(lob STATIC
   src/matching_engine.cpp
   src/csv_parser.cpp
   src/invariants.cpp
+  src/itch_framing.cpp
 )
 add_library(lob::lob ALIAS lob)
 target_include_directories(lob PUBLIC ${PROJECT_SOURCE_DIR}/include)

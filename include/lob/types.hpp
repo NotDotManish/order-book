@@ -13,7 +13,7 @@ using Price = std::int64_t;
 using Qty = std::int64_t;
 // IDs come from the source (feed or file), not from the engine.
 using OrderId = std::uint64_t;
-// Source event time in nanoseconds (e.g. since midnight for LOBSTER). 0 if the
+// Source event time in nanoseconds (e.g. since midnight for Nasdaq ITCH). 0 if the
 // source has no timestamps. Not a wall-clock date.
 using Timestamp = std::int64_t;
 
