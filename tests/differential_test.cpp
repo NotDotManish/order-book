@@ -1,11 +1,13 @@
 // Randomised differential test: MatchingEngine vs ReferenceEngine on seeded
-// random streams. After every message the full event stream, top of book and
-// book snapshot must match exactly.
+// random streams. After every message: the engine's invariants must hold
+// (check_book + ConservationChecker), and its full event stream, top of book and
+// book snapshot must match the reference exactly.
 //
 // Scale: LOB_DIFF_SCALE (default 1) multiplies the messages per seed, e.g.
 //   LOB_DIFF_SCALE=50 ./build/release/tests/lob_tests --gtest_filter='*Differential*'
 
 #include "book_snapshot.hpp"
+#include "lob/invariants.hpp"
 #include "lob/matching_engine.hpp"
 #include "random_order_gen.hpp"
 #include "recording_sink.hpp"
@@ -26,7 +28,7 @@ namespace {
 
 constexpr std::uint64_t kBaseMessagesPerSeed = 20'000;
 // FNV-1a of the first 1000 messages of RandomOrderGen({}, 42); see StreamIsPinnedAcrossPlatforms.
-constexpr std::uint64_t kPinnedHash = 3796313208490269920ULL;
+constexpr std::uint64_t kPinnedHash = 14682412954012907349ULL;
 constexpr std::uint64_t kSeeds[] = {1, 2, 3, 42, 1234567, 0xDEADBEEF};
 
 std::uint64_t scale() {
@@ -72,12 +74,14 @@ TEST_P(Differential, EngineMatchesReferenceAfterEveryMessage) {
 
     RandomOrderGen gen(profile, seed);
     RecordingSink eng_rec, ref_rec;
-    MatchingEngine engine(eng_rec);
+    ConservationChecker checker(&eng_rec); // engine -> checker -> recorder
+    MatchingEngine engine(checker);
     ReferenceEngine ref(ref_rec);
     Stats st;
 
     for (std::uint64_t i = 0; i < n; ++i) {
         const OrderMsg m = gen.next();
+        checker.begin(m, engine.book());
         engine.process(m);
         ref.process(m);
 
@@ -85,6 +89,13 @@ TEST_P(Differential, EngineMatchesReferenceAfterEveryMessage) {
             return "profile=" + profile.name + " seed=" + std::to_string(seed) +
                    " message#=" + std::to_string(i + 1) + " msg: " + describe(m);
         };
+        // Invariants first: they name the broken rule, not just "differs".
+        if (const auto err = checker.end(engine.book())) {
+            FAIL() << "conservation violated: " << *err << ", " << where();
+        }
+        if (const auto err = check_book(engine.book())) {
+            FAIL() << "book invariant violated: " << *err << ", " << where();
+        }
         if (!same_events(eng_rec, ref_rec)) {
             // Show each differing event list with readable values, then stop.
             EXPECT_EQ(eng_rec.seq, ref_rec.seq);

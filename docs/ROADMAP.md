@@ -18,8 +18,8 @@ Progress is tracked by milestone only.
 ## M2: Correctness (v0.2.0)
 - [x] M2.1 Naive reference implementation (vectors and linear scans, obviously correct)
 - [x] M2.2 Randomised differential test: seeded random order streams; trades and book state must match the reference exactly
-- [ ] M2.3 Invariant checker: book never crossed after matching, quantity conservation, FIFO within each level, index consistent with book
-- [ ] M2.4 Edge cases: cancel a partly filled order, unknown ID, duplicate ID, zero/negative quantity, market order into an empty book
+- [x] M2.3 Invariant checker: book never crossed after matching, quantity conservation, FIFO within each level, index consistent with book
+- [x] M2.4 Edge cases: cancel a partly filled order, unknown ID, duplicate ID, zero/negative quantity, market order into an empty book
 
 **Done when:** millions of random messages run with zero mismatches, and the tests pass under ASan.
 

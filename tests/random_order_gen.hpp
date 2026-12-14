@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <ostream>
 #include <random>
 #include <string>
@@ -24,7 +25,7 @@ struct Profile {
     // Message mix in percent (the rest are cancels).
     int pct_limit = 60;
     int pct_market = 5;
-    // Percent of messages that are deliberately invalid (bad qty/price, duplicate
+    // Percent of messages that are deliberately invalid (bad or oversized qty, bad price, duplicate
     // ID, cancel of a never-issued ID, or several of these at once).
     int pct_invalid = 2;
     // Limit prices: mid +/- half_band ticks, so both sides overlap and cross often.
@@ -93,7 +94,7 @@ private:
     }
 
     OrderMsg invalid() {
-        switch (uniform(0, 5)) {
+        switch (uniform(0, 6)) {
         case 0: // non-positive qty
             return OrderMsg::limit(next_id_++, side(), p_.mid, -uniform(0, 5), ts_);
         case 1: // non-positive limit price
@@ -113,6 +114,11 @@ private:
             return chance(50) ? OrderMsg::limit(id, side(), uniform(-2, 2), uniform(-2, 2), ts_)
                               : OrderMsg::market(id, side(), uniform(-2, 2), ts_);
         }
+        case 5: // oversized qty (just above the cap, or near INT64_MAX)
+            return OrderMsg::limit(next_id_++, side(), p_.mid,
+                                   chance(50) ? kMaxOrderQty + uniform(1, 3)
+                                              : std::numeric_limits<Qty>::max() - uniform(0, 3),
+                                   ts_);
         default: // cancel an ID that was never issued
             return OrderMsg::cancel(next_id_ + 1'000'000'000, ts_);
         }

@@ -10,7 +10,7 @@ namespace lob {
 enum class RejectReason : std::uint8_t {
     DuplicateId = 0,  // new order reuses an ID that is live in the book
     UnknownId = 1,    // cancel for an ID not resting in the book
-    InvalidQty = 2,   // qty <= 0
+    InvalidQty = 2,   // qty <= 0 or qty > kMaxOrderQty
     InvalidPrice = 3, // limit price <= 0
 };
 

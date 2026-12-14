@@ -5,6 +5,7 @@
 #include "lob/types.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <unordered_map>
@@ -96,6 +97,7 @@ private:
     Levels bids_{PriceOrder{.descending = true}};
     Levels asks_{PriceOrder{.descending = false}};
     std::unordered_map<OrderId, Location> index_;
+    std::uint64_t next_seq_ = 0; // arrival counter for RestingOrder::seq
 };
 
 } // namespace lob

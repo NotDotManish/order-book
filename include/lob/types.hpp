@@ -17,6 +17,13 @@ using OrderId = std::uint64_t;
 // source has no timestamps. Not a wall-clock date.
 using Timestamp = std::int64_t;
 
+// Largest quantity a single order may have; larger ones are rejected (InvalidQty).
+// Level totals and side totals are sums of order quantities, so without a cap two
+// orders near INT64_MAX/2 at one price overflow int64 (undefined behaviour).
+// With this cap an overflow would need more than 9 x 10^9 resting orders at one
+// level, which cannot fit in memory. 10^9 is far above any real order size.
+inline constexpr Qty kMaxOrderQty = 1'000'000'000;
+
 enum class Side : std::uint8_t { Buy = 0, Sell = 1 };
 
 [[nodiscard]] constexpr Side opposite(Side s) noexcept {

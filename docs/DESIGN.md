@@ -41,6 +41,8 @@ Each entry: what was chosen, the alternatives, and the trade-off.
 
 ### M1.3 PriceLevel: FIFO queue plus aggregate volume
 
+> **Revised in M2.3:** `RestingOrder` gained a book-wide arrival `seq` (now 32 bytes), so FIFO order can be *checked*. See M2.3.
+
 **Chosen.** Each `PriceLevel` holds its price, a `std::list<RestingOrder>` in arrival order, and a running `total_qty_`. `push_back`, `front`, `fill_front` and `erase(Handle)` are all O(1). A `Handle` is a list iterator. The order-ID index (M1.4) stores one per order, so cancel never has to search the queue. `RestingOrder` stores only id, remaining qty and timestamp; side and price come from the level.
 
 **Alternatives.**
@@ -239,3 +241,66 @@ Per 20k-message run: about 4k–9k trades, up to 59 levels per side, queues up t
 - **A generator that reads the engine's book** to choose cancel targets. It could aim cancels precisely, but the generator would then depend on the system under test, and a book bug could change the input stream. The blind generator stays independent, and its misses are useful test cases.
 - **Coverage-guided fuzzing** (libFuzzer) instead of profile-driven random streams. It's stronger at finding odd inputs, but needs a fuzzing toolchain and harness. That's worth adding later; the README lists it under future work.
 - **Fixed mid price.** Prices stay within ±band of a fixed mid, so the book never trends. Gaps far from the touch, and long-lived deep books, are covered less.
+
+### M2.3 Invariant checker
+
+**Chosen.** `include/lob/invariants.hpp` provides two checkers. They live in the library rather than `tests/` so M3's replay can use them on real data. The engine never calls them.
+
+**`check_book(book)`** checks the book's structure between messages. It's O(N) and returns the first violation in plain words:
+1. **Not crossed:** best bid < best ask. A *locked* book (bid = ask) also fails, since it can't exist after matching.
+2. **Levels:** no empty level, map key = level price, sorted best first, `total_qty` = sum of the orders, every remaining quantity > 0.
+3. **FIFO:** `seq` strictly increases from front to back of every level.
+4. **Index consistent:**
+   - every resting order's index entry points to its actual side, level iterator and list node, compared by node address
+   - the index size equals the number of orders in the levels
+
+   Each order matched *its own* node, so those orders map to distinct index entries, and equal counts then rule out stale extra entries. That makes the index and the book match exactly one-to-one.
+
+**`ConservationChecker`** checks quantities per message. It's an `EventSink` placed between the engine and the downstream sink, forwarding every event unchanged. `begin(msg, book)` records the side totals and order count, plus the resting quantity under `msg.id` if any. The events accumulate, and `end(book)` checks:
+- **Limit:** quantity = traded + rested. Our side's total moves by exactly +rested and the other side's by −traded. The remainder rests at its limit price, at the **back** of its level.
+- **Market:** quantity = traded + unfilled. Nothing rests. **If anything was unfilled, the opposite side must now be empty**, because a market order may only stop early by running out of book.
+- **Cancel:** the cancelled quantity equals what was resting, and only that side changes.
+- **Reject:** exactly one reject, no other effects, and the totals and order count are unchanged.
+- **Every trade:** belongs to this aggressor, quantity > 0, never through the limit, and the price only moves away from the touch during a sweep (price priority).
+
+**Wired into the differential test:** the engine's sink chain is engine → checker → recorder. Both checkers run on every message *before* the reference comparison, so a failure names the broken rule rather than just "differs".
+
+**Evidence.**
+- 12 fake-event tests drive the checker directly, one per rule, since it's only a sink.
+- Crossed and locked books built through the public `add()` are caught.
+- Three engine mutants were each caught by the invariant they break, within a few hundred messages:
+  - a level total not reduced on a fill: *side totals not conserved* (message #15)
+  - a filled order left in the index: *index has 2 entries but the book holds 1 orders* (#7)
+  - a sell limit not crossing at an equal price: *crossed book: best bid 9992 >= best ask 9992* (#173)
+
+**The `seq` field (revises M1.3).** `RestingOrder` gained a book-wide arrival counter, assigned in `OrderBook::add`. That's 8 bytes more per order (now 32 bytes), with no other cost. Without it FIFO can't be verified: source timestamps can tie (several LOBSTER messages share a nanosecond timestamp) or go backwards, so "ts non-decreasing" would be neither necessary nor sufficient. `PriceLevel::push_back` asserts that `seq` increases.
+
+**Alternatives and trade-offs.**
+- **Checks inside the engine behind `#ifndef NDEBUG`.** That's always on in Debug builds with zero cost in Release, but it mixes verification into the hot path's code and can't be switched on for a Release replay. As separate tools, they're opt-in anywhere: tests, `replay_cli --check` in M3, or debug runs.
+- **Make `OrderBook` a friend of the checker to read the index directly.** It isn't needed: `find()`, `order_count()` and the level maps give a complete check using only the public API, which keeps the checker honest about what the book actually exposes.
+- **Return all violations vs the first.** The first is enough to locate the bug, and the differential test stops at the first failing message anyway. Collecting everything would add noise caused by the first violation.
+- **Cost:** `check_book` is O(N) plus a hash lookup per order, and the conservation checks are O(L) per message for the side totals. That's fine for tests and validation runs, but never for production throughput.
+
+### M2.4 Edge cases
+
+**Chosen.** `tests/edge_cases_test.cpp` has 21 edge-case tests on a **checked harness**: after every message, the invariants (`ConservationChecker`, `check_book`) must hold *and* the events and snapshot must equal the reference engine's. Each case also has its own specific assertions. The cases:
+- **Cancel a partly filled order:** a resting order partly hit by others, an aggressor whose remainder rested, and an order after several partial fills. The cancel reports only the unfilled remainder.
+- **Unknown ID:** cancel on an empty book, of a filled order, of a market order's ID, cancelled twice. Also a cancel carrying junk side, price and quantity fields, which are ignored.
+- **Duplicate ID:** same side, opposite side (it would have crossed its own ID) and market. Also reuse after a fill or cancel, which is allowed.
+- **Zero or negative quantity:** limit and market, down to `INT64_MIN`. **Oversized quantity** (new, see below).
+- **Market into an empty book**, and into a book that only has liquidity on its own side.
+- **Extremes:** prices 1 and `INT64_MAX` (a buy at `INT64_MAX` sweeps everything and rests), IDs 0 and `UINT64_MAX`, exactly emptying the opposite side (no unfilled-cancel event), a level re-created after being erased (fresh FIFO), and a 500-level sweep of a 1,000-level book.
+
+**Behaviour change: a maximum order quantity.**
+- **The bug:** level totals, and the checker's side totals, are sums of `int64` quantities. Two orders of about `INT64_MAX/2` at one price overflowed `int64`, which is **undefined behaviour**. I wrote the test first, and the `asan` preset's UBSan reported `signed integer overflow … price_level.hpp:42` (`total_qty_ += qty`).
+- **The fix:** `kMaxOrderQty = 10⁹` in `types.hpp`. The engine rejects `qty > kMaxOrderQty` as `InvalidQty`, reusing the existing reason, so there's no new enum value. The reference engine's spec and the random generator were updated too: a new "oversized" invalid case, with the generator hash re-pinned.
+- **Why 10⁹:** overflowing a level then needs more than 9.2×10⁹ resting orders at one price, which can't fit in memory, so the sums can't overflow on any reachable input. 10⁹ is also far above real order sizes (LOBSTER sizes are in shares, typically 1–10⁴).
+- **Alternatives:**
+  - checked addition (`__builtin_add_overflow`) on every update: extra branches on the hot path, and still no good answer when it trips
+  - `__int128` totals: wider data and slower arithmetic
+  - a documented precondition only: leaves UB reachable from a malformed file
+
+  A cap at the input boundary is what real venues do: every exchange has a maximum order size.
+- **Prices need no cap:** the engine only *compares* prices and never adds them, so `INT64_MAX` is safe, and a test proves it. P&L arithmetic in M5 will need its own range reasoning.
+
+**M2 result.** After the cap, the differential test (with invariants on every message) ran **7.2M messages in Release and 2.16M under ASan+UBSan with zero mismatches and zero violations**. With that, M2 is complete and the version is now 0.2.0.

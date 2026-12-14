@@ -4,6 +4,7 @@
 
 #include <cassert>
 #include <cstddef>
+#include <cstdint>
 #include <list>
 
 namespace lob {
@@ -14,6 +15,10 @@ struct RestingOrder {
     OrderId id;
     Qty qty; // remaining (unfilled) quantity, always > 0 while resting
     Timestamp ts;
+    // Book-wide arrival sequence number. Strictly increasing from front to back
+    // of every level, which makes time priority checkable (source timestamps can
+    // tie or go backwards, so they cannot prove arrival order).
+    std::uint64_t seq;
 };
 
 // All resting orders at one price on one side, in time priority (FIFO: oldest
@@ -31,10 +36,11 @@ public:
     explicit PriceLevel(Price price) noexcept : price_(price) {}
 
     // Append at the back of the queue (lowest time priority). O(1).
-    Handle push_back(OrderId id, Qty qty, Timestamp ts) {
+    Handle push_back(OrderId id, Qty qty, Timestamp ts, std::uint64_t seq) {
         assert(qty > 0);
+        assert(orders_.empty() || orders_.back().seq < seq);
         total_qty_ += qty;
-        return orders_.insert(orders_.end(), RestingOrder{id, qty, ts});
+        return orders_.insert(orders_.end(), RestingOrder{id, qty, ts, seq});
     }
 
     // Oldest order: next to trade. Precondition: !empty(). O(1).
