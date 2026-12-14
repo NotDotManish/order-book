@@ -56,6 +56,9 @@ std::optional<MsgType> parse_type(std::string_view s) noexcept {
     if (iequals(s, "C") || iequals(s, "CANCEL")) {
         return MsgType::Cancel;
     }
+    if (iequals(s, "R") || iequals(s, "REDUCE")) {
+        return MsgType::Reduce;
+    }
     return std::nullopt;
 }
 
@@ -99,7 +102,7 @@ CsvLine parse_csv_order(std::string_view line) noexcept {
     }
     const auto type = parse_type(f[0]);
     if (!type) {
-        return error("unknown type (expected L, M or C)");
+        return error("unknown type (expected L, M, C or R)");
     }
     const auto id = parse_int<OrderId>(f[1]);
     if (!id) {
@@ -116,6 +119,13 @@ CsvLine parse_csv_order(std::string_view line) noexcept {
 
     if (*type == MsgType::Cancel) {
         return {CsvLineKind::Order, OrderMsg::cancel(*id, ts), {}};
+    }
+    if (*type == MsgType::Reduce) {
+        const auto by = parse_int<Qty>(f[4]);
+        if (!by) {
+            return error("missing or invalid quantity for reduce");
+        }
+        return {CsvLineKind::Order, OrderMsg::reduce(*id, *by, ts), {}};
     }
 
     const auto side = parse_side(f[2]);

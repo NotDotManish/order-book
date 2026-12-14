@@ -25,6 +25,9 @@ struct Profile {
     // Message mix in percent (the rest are cancels).
     int pct_limit = 60;
     int pct_market = 5;
+    // Partial cancels of a believed-resting ID, by 1..small_qty_max (may exceed what
+    // remains, which must be rejected). 0 keeps a profile's stream unchanged.
+    int pct_reduce = 0;
     // Percent of messages that are deliberately invalid (bad or oversized qty, bad price, duplicate
     // ID, cancel of a never-issued ID, or several of these at once).
     int pct_invalid = 2;
@@ -61,6 +64,11 @@ public:
         }
         if (r < p_.pct_limit + p_.pct_market) {
             return OrderMsg::market(next_id_++, side(), qty(), ts_);
+        }
+        if (r < p_.pct_limit + p_.pct_market + p_.pct_reduce && !live_.empty()) {
+            const OrderId id = live_[static_cast<std::size_t>(
+                uniform(0, static_cast<std::int64_t>(live_.size()) - 1))];
+            return OrderMsg::reduce(id, uniform(1, p_.small_qty_max), ts_);
         }
         return live_.empty() ? limit() : cancel_live();
     }

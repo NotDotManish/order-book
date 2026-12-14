@@ -49,6 +49,22 @@ std::optional<Qty> OrderBook::cancel(OrderId id) {
     return remaining;
 }
 
+std::optional<Qty> OrderBook::reduce(OrderId id, Qty by) {
+    const auto it = index_.find(id);
+    if (it == index_.end()) {
+        return std::nullopt;
+    }
+    const Location loc = it->second;
+    const Qty remaining = loc.level->second.reduce(loc.handle, by);
+    if (remaining == 0) {
+        index_.erase(it);
+        if (loc.level->second.empty()) {
+            levels_mut(loc.side).erase(loc.level);
+        }
+    }
+    return remaining;
+}
+
 BookLevel OrderBook::best_of(const Levels& levels) noexcept {
     if (levels.empty()) {
         return {};

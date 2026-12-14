@@ -31,6 +31,12 @@ TEST(CsvParser, Cancel) {
     EXPECT_EQ(ok("CANCEL,5,,,,99"), OrderMsg::cancel(5, 99));
 }
 
+TEST(CsvParser, Reduce) {
+    EXPECT_EQ(ok("R,5,,,3"), OrderMsg::reduce(5, 3));
+    EXPECT_EQ(ok("reduce,5,B,100,3,77"), OrderMsg::reduce(5, 3, 77));
+    expect_kind("R,5", CsvLineKind::Error); // amount required
+}
+
 TEST(CsvParser, WhitespaceAndCrlf) {
     EXPECT_EQ(ok(" L , 1 , B , 100 , 5 \r"), OrderMsg::limit(1, Side::Buy, 100, 5));
 }

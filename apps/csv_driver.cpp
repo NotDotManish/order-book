@@ -48,6 +48,10 @@ public:
         std::printf("#%llu CANCEL id=%llu remaining=%lld reason=%s\n", ull(msg_no), ull(id),
                     ll(remaining), sv(to_string(why)));
     }
+    void on_reduced(OrderId id, Qty by, Qty remaining) override {
+        std::printf("#%llu REDUCE id=%llu by=%lld remaining=%lld\n", ull(msg_no), ull(id), ll(by),
+                    ll(remaining));
+    }
     void on_rejected(const OrderMsg& m, RejectReason why) override {
         ++rejects;
         std::printf("#%llu REJECT %s id=%llu reason=%s\n", ull(msg_no), sv(to_string(m.type)),

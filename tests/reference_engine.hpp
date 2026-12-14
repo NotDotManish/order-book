@@ -18,6 +18,9 @@
 //     prints at the resting price; then a limit remainder rests at the back of the
 //     queue, a market remainder is cancelled (MarketUnfilled).
 //   Cancel: id not resting -> reject UnknownId; else accepted, cancelled(Requested).
+//   Reduce: qty <= 0 or qty > kMaxOrderQty -> InvalidQty; id not resting -> UnknownId;
+//     qty > remaining -> InvalidQty; else accepted, reduced(qty, remaining - qty).
+//     The order keeps its place (it is shrunk where it stands); at zero it is removed.
 //   After any accepted message: on_top_of_book if best bid/ask (price or qty) changed.
 
 #include "book_snapshot.hpp"
@@ -38,6 +41,8 @@ public:
     void process(const OrderMsg& m) {
         if (m.type == MsgType::Cancel) {
             cancel(m);
+        } else if (m.type == MsgType::Reduce) {
+            reduce(m);
         } else {
             new_order(m);
         }
@@ -190,6 +195,31 @@ private:
         orders_.erase(orders_.begin() + static_cast<std::ptrdiff_t>(*i));
         sink_.on_accepted(m);
         sink_.on_cancelled(m.id, remaining, CancelReason::Requested);
+        emit_top_if_changed(before);
+    }
+
+    void reduce(const OrderMsg& m) {
+        if (m.qty <= 0 || m.qty > kMaxOrderQty) {
+            sink_.on_rejected(m, RejectReason::InvalidQty);
+            return;
+        }
+        const auto i = find(m.id);
+        if (!i) {
+            sink_.on_rejected(m, RejectReason::UnknownId);
+            return;
+        }
+        if (m.qty > orders_[*i].qty) {
+            sink_.on_rejected(m, RejectReason::InvalidQty);
+            return;
+        }
+        const TopOfBook before = top();
+        orders_[*i].qty -= m.qty; // shrink in place: position (time priority) unchanged
+        const Qty remaining = orders_[*i].qty;
+        if (remaining == 0) {
+            orders_.erase(orders_.begin() + static_cast<std::ptrdiff_t>(*i));
+        }
+        sink_.on_accepted(m);
+        sink_.on_reduced(m.id, m.qty, remaining);
         emit_top_if_changed(before);
     }
 

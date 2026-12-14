@@ -26,6 +26,36 @@ void MatchingEngine::process(const OrderMsg& msg) {
     case MsgType::Cancel:
         process_cancel(msg);
         break;
+    case MsgType::Reduce:
+        process_reduce(msg);
+        break;
+    }
+}
+
+void MatchingEngine::process_reduce(const OrderMsg& msg) {
+    // Validation order: qty sanity, then the ID must be resting, then it must hold
+    // at least `qty` (a larger reduce means inconsistent input; surface it).
+    if (msg.qty <= 0 || msg.qty > kMaxOrderQty) {
+        sink_.on_rejected(msg, RejectReason::InvalidQty);
+        return;
+    }
+    const OrderBook::Location* loc = book_.find(msg.id);
+    if (loc == nullptr) {
+        sink_.on_rejected(msg, RejectReason::UnknownId);
+        return;
+    }
+    if (msg.qty > loc->handle->qty) {
+        sink_.on_rejected(msg, RejectReason::InvalidQty);
+        return;
+    }
+    const TopOfBook before = book_.top();
+    const Qty remaining = *book_.reduce(msg.id, msg.qty);
+    sink_.on_accepted(msg);
+    sink_.on_reduced(msg.id, msg.qty, remaining);
+
+    const TopOfBook after = book_.top();
+    if (after != before) {
+        sink_.on_top_of_book(after);
     }
 }
 

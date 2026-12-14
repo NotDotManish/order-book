@@ -47,6 +47,7 @@ std::vector<Profile> profiles() {
     v.push_back({.name = "sweeps", .pct_limit = 60, .pct_market = 10, .large_qty_max = 2000,
                  .pct_large = 25});
     v.push_back({.name = "invalid_heavy", .pct_invalid = 25});
+    v.push_back({.name = "reduce_heavy", .pct_limit = 50, .pct_market = 5, .pct_reduce = 25});
     return v;
 }
 
@@ -58,7 +59,8 @@ std::string describe(const OrderMsg& m) {
 
 bool same_events(const RecordingSink& a, const RecordingSink& b) {
     return a.seq == b.seq && a.accepted == b.accepted && a.trades == b.trades &&
-           a.cancels == b.cancels && a.rejects == b.rejects && a.tops == b.tops;
+           a.cancels == b.cancels && a.reduces == b.reduces && a.rejects == b.rejects &&
+           a.tops == b.tops;
 }
 
 struct Stats {
@@ -101,6 +103,7 @@ TEST_P(Differential, EngineMatchesReferenceAfterEveryMessage) {
             EXPECT_EQ(eng_rec.seq, ref_rec.seq);
             EXPECT_EQ(eng_rec.trades, ref_rec.trades);
             EXPECT_EQ(eng_rec.cancels, ref_rec.cancels);
+            EXPECT_EQ(eng_rec.reduces, ref_rec.reduces);
             EXPECT_EQ(eng_rec.rejects, ref_rec.rejects);
             EXPECT_EQ(eng_rec.tops, ref_rec.tops);
             FAIL() << "event mismatch (engine = left, reference = right), " << where();

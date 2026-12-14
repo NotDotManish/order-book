@@ -38,6 +38,8 @@ enum class MsgType : std::uint8_t {
     Limit = 0,  // rest any unfilled remainder at `price`
     Market = 1, // `price` ignored; unfilled remainder is cancelled, never rests
     Cancel = 2, // full cancel of `id`; `side`, `price`, `qty` ignored
+    Reduce = 3, // partial cancel: shrink resting `id` by `qty`, keeping time priority;
+                // removed if it reaches zero. `side`, `price` ignored
 };
 
 [[nodiscard]] constexpr std::string_view to_string(MsgType t) noexcept {
@@ -48,6 +50,8 @@ enum class MsgType : std::uint8_t {
         return "MARKET";
     case MsgType::Cancel:
         return "CANCEL";
+    case MsgType::Reduce:
+        return "REDUCE";
     }
     return "?";
 }
@@ -72,6 +76,9 @@ struct OrderMsg {
     }
     [[nodiscard]] static constexpr OrderMsg cancel(OrderId id, Timestamp ts = 0) noexcept {
         return {id, 0, 0, ts, Side::Buy, MsgType::Cancel};
+    }
+    [[nodiscard]] static constexpr OrderMsg reduce(OrderId id, Qty by, Timestamp ts = 0) noexcept {
+        return {id, 0, by, ts, Side::Buy, MsgType::Reduce};
     }
 
     friend constexpr bool operator==(const OrderMsg&, const OrderMsg&) = default;

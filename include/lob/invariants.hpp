@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 
@@ -39,6 +40,9 @@ namespace lob {
 //   market:  qty == traded + unfilled; nothing rests; any unfilled remainder means
 //            the opposite side is now empty.
 //   cancel:  cancelled qty == qty that was resting; removed from that side only.
+//   reduce:  reduced by exactly qty; remaining reported == resting - qty; the order
+//            keeps its arrival seq (queue position) or is gone at zero; only its
+//            side's total drops, by qty.
 //   reject:  no other events; book totals and order count unchanged.
 //   trades:  belong to this aggressor, qty > 0, never through the limit, and prices
 //            move only away from the touch during a sweep (price priority).
@@ -53,6 +57,7 @@ public:
     void on_trade(const Trade& trade) override;
     void on_cancelled(OrderId id, Qty remaining, CancelReason reason) override;
     void on_rejected(const OrderMsg& msg, RejectReason reason) override;
+    void on_reduced(OrderId id, Qty reduced_by, Qty remaining) override;
     void on_top_of_book(const TopOfBook& top) override;
 
 private:
@@ -66,6 +71,7 @@ private:
     std::size_t count_before_ = 0;
     std::optional<Qty> cancel_target_qty_; // qty resting under msg_.id, if any
     Side cancel_target_side_ = Side::Buy;
+    std::uint64_t cancel_target_seq_ = 0;
 
     // Accumulated from events.
     int accepted_ = 0;
@@ -73,6 +79,9 @@ private:
     Qty traded_ = 0;
     Qty cancelled_requested_ = 0;
     Qty market_unfilled_ = 0;
+    Qty reduced_ = 0;
+    int reduce_events_ = 0;
+    Qty reduce_reported_remaining_ = -1;
     std::optional<Price> last_trade_price_;
     std::optional<std::string> error_;
 };

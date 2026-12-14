@@ -1,13 +1,8 @@
-// Edge cases. Every message here goes through a checked harness: after each one
-// the engine must satisfy its invariants (ConservationChecker + check_book) and
-// produce exactly the same events and book as the reference engine. Each test
-// then adds its own specific expectations.
+// Edge cases. Every message goes through the CheckedEngine harness (invariants +
+// exact agreement with the reference engine after each message); each test then
+// adds its own specific expectations.
 
-#include "book_snapshot.hpp"
-#include "lob/invariants.hpp"
-#include "lob/matching_engine.hpp"
-#include "recording_sink.hpp"
-#include "reference_engine.hpp"
+#include "checked_engine.hpp"
 
 #include <gtest/gtest.h>
 
@@ -23,47 +18,7 @@ using M = OrderMsg;
 constexpr Price kMaxPrice = std::numeric_limits<Price>::max();
 constexpr Qty kHugeQty = std::numeric_limits<Qty>::max() / 2 + 1;
 
-class EdgeCase : public ::testing::Test {
-protected:
-    RecordingSink rec;     // engine events (what tests assert on)
-    RecordingSink ref_rec; // reference events
-    ConservationChecker checker{&rec};
-    MatchingEngine engine{checker};
-    ReferenceEngine ref{ref_rec};
-    std::size_t sent = 0;
-
-    // Process one message on both engines and verify everything.
-    void send(const OrderMsg& m) {
-        ++sent;
-        SCOPED_TRACE("message #" + std::to_string(sent));
-        checker.begin(m, engine.book());
-        engine.process(m);
-        ref.process(m);
-        if (const auto err = checker.end(engine.book())) {
-            ADD_FAILURE() << "conservation: " << *err;
-        }
-        if (const auto err = check_book(engine.book())) {
-            ADD_FAILURE() << "book invariant: " << *err;
-        }
-        EXPECT_EQ(rec.seq, ref_rec.seq);
-        EXPECT_EQ(rec.trades, ref_rec.trades);
-        EXPECT_EQ(rec.cancels, ref_rec.cancels);
-        EXPECT_EQ(rec.rejects, ref_rec.rejects);
-        EXPECT_EQ(rec.tops, ref_rec.tops);
-        EXPECT_EQ(snapshot(engine.book()), ref.snapshot());
-    }
-
-    // Send set-up messages, then clear the recorders so tests see only what follows.
-    void setup(std::initializer_list<OrderMsg> msgs) {
-        for (const auto& m : msgs) {
-            send(m);
-        }
-        rec.clear();
-        ref_rec.clear();
-    }
-
-    [[nodiscard]] const OrderBook& book() const { return engine.book(); }
-};
+class EdgeCase : public CheckedEngine {};
 
 // --- Cancel a partly filled order -------------------------------------------
 

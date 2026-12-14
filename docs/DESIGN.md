@@ -34,7 +34,7 @@ Each entry: what was chosen, the alternatives, and the trade-off.
 - **Signed vs unsigned quantity.** With an unsigned quantity, a bad input of −5 wraps to about 1.8×10¹⁹ and looks valid. A signed one lets the engine reject `qty <= 0` explicitly (M2.4). The one bit of range we lose is irrelevant.
 - **`int64` vs `int32` quantity.** `int32` would shrink `OrderMsg` to 32 bytes, which divides evenly into a 64- or 128-byte cache line. ITCH sends share counts as `uint32` (up to 4.29×10⁹, above `int32`'s 2.1×10⁹), but after the M2.4 cap of 10⁹ every accepted quantity would fit. But aggregate level volumes and P&L sums need 64 bits, and mixing widths invites overflow bugs. I kept one 64-bit type for now. Packing is an M4 candidate *if* the profile shows queue or memory bandwidth matters. The `sizeof == 40` assert makes any layout change deliberate.
 - **Plain struct vs `std::variant` per message type.** A single flat struct with a `type` tag is trivially copyable, has a fixed size and needs no visitation, which suits a ring buffer. The cost is fields that some types ignore: `price` for Market, and everything except `id` for Cancel.
-- **Cancel semantics.** `Cancel` is always a full cancel. Partial reductions arrive with the feed in M3: ITCH's `X` (partial cancel) and the `E`/`C` executions in reconstruction mode, after the M3.1 switch from LOBSTER to ITCH. The plan is to add a `MsgType` value rather than overload `Cancel`'s `qty`. That's additive, so existing code doesn't change.
+- **Cancel semantics.** `Cancel` is always a full cancel. Partial reductions arrive with the feed in M3: ITCH's `X` (partial cancel) and the `E`/`C` executions in reconstruction mode, after the M3.1 switch from LOBSTER to ITCH. The plan is to add a `MsgType` value rather than overload `Cancel`'s `qty`. That's additive, so existing code doesn't change. *(Done in M3.2: `MsgType::Reduce`.)*
 - **`EventSink` with virtual dispatch vs a template parameter.** Virtual dispatch keeps the engine a single non-template class, so it compiles fast, has readable errors, and lets you swap the sink at runtime (log sink, test recorder, Python bridge). It costs an indirect call per event and blocks inlining. CLAUDE.md defers that decision to M4 profiling. The callbacks take only plain types, so switching to a template parameter later changes only the engine's declaration, not the sinks.
 - **Default no-op callbacks vs pure virtual.** With defaults, a test sink that only records trades is a few lines, and a bare `EventSink` works as a null sink. The risk is a misspelt override silently doing nothing, which is why every override in the codebase uses `override`.
 - **Top-of-book representation.** An empty side is `qty == 0`, not a sentinel price or a `std::optional`. It's trivially copyable, cheap to compare, and can't be confused with a real level, since a resting level always has `qty > 0`.
@@ -341,3 +341,35 @@ That rules out both committing a fixture slice and publishing replay benchmarks 
 - replaces (`U`) are 7% of messages and sometimes *increase* size (1,257 times). Mapping a replace to "cancel + new order" also matches Nasdaq's rule that a replace loses time priority.
 
 **Download note.** Nasdaq throttles each connection (0.2–0.4 MB/s). Six parallel `curl -r` byte ranges ran at about 3–20 MB/s combined. The joined file passed size, `gzip -t` and SHA-256 checks. Nasdaq's `.md5sum` files return 404 over HTTPS, hence the pinned SHA-256.
+
+### M3.2 ITCH decoder and `MsgType::Reduce`
+
+**Engine extension: `Reduce` (partial cancel).** Two feed events shrink a resting order without removing it, and the engine had no way to express that: ITCH `X` (partial cancel) and, when the feed's own book is applied directly, `E`/`C` (executions against the order).
+- **What it does:** `Reduce(id, qty)` shrinks the order **in place, keeping its queue position.** That's Nasdaq's rule for partial cancels, and the only behaviour consistent with replaying executions. At zero the order is removed, and its level too if that empties.
+- **Validation:** `qty ≤ 0` or `> kMaxOrderQty` is `InvalidQty`; an ID not resting is `UnknownId`; `qty` greater than what remains is `InvalidQty`. Bad data is surfaced rather than clamped; on the real AAPL day this never fires.
+- **Event:** `on_reduced(id, reduced_by, remaining)`, where `remaining == 0` means the order is gone.
+- **Cost:** O(1) average, via a hash lookup and `PriceLevel::reduce(handle, by)` in place. Erasing an emptied level is by iterator.
+- **Also taught about it:** the reference engine (spec plus linear-search implementation), the `ConservationChecker` (the order's arrival `seq` must be *unchanged*, which is a direct check that priority was kept), a new `reduce_heavy` differential profile, the CSV format (`R,id,,,qty`) and `csv_driver`.
+- **Alternatives:**
+  - *overload `Cancel` with a quantity:* one type with two meanings, so every consumer has to branch on `qty`
+  - *Cancel + re-add with the smaller size:* wrong, because it loses time priority
+  - *clamp an over-large reduce to the remaining size:* hides inconsistent input
+
+**Decoder, in two steps** (`include/lob/itch_decoder.hpp`):
+1. **`decode(span) → Event` is stateless:** fixed-offset big-endian fields into a typed `Event` (kind, refs, side, shares, price, match number, printable flag, codes, symbol). A known type with the wrong length, or a side byte other than `B`/`S`, gives `Malformed`. Unknown types give `Other`, not an error, because Nasdaq adds message types over time. `Price(4)` and share counts are *unsigned* 32-bit, so they're widened to `int64` and never go negative. Share counts above `kMaxOrderQty` would then be rejected by the engine.
+2. **`reconstruction_ops(Event, book) → up to 2 OrderMsg`** turns a feed event into its direct book effect: `A`/`F` becomes `Limit`; `E`/`C`/`X` become `Reduce`; `D` becomes `Cancel`; `U` becomes `Cancel(old)` + `Limit(new, side of old, …)`. Everything else is nothing. ITCH reference numbers are used directly as `OrderId`s, and `Price(4)` integers directly as ticks.
+
+**Why split decode from mapping?** The same decoded `Event` feeds both replay modes: reconstruction now, and matching in M3.3, which turns `E`/`C` into incoming aggressive orders instead. Decoding stays pure and testable byte by byte; book-dependent logic lives in the mapping.
+
+**Replace (`U`) needs the book.** The spec says side, symbol and attribution can't change on a replace, so `U` doesn't carry the side. The mapping looks it up from the original resting order. If that's unknown, the result is marked `unresolved`; on AAPL that never happens. The new order joins the **back** of its level, because a Nasdaq replace loses time priority, even at the same price (1,169 AAPL replaces) or with a larger size (1,257).
+- *Alternative:* a native `Replace` engine message. That's "order modify", which the brief puts out of scope ("What I'd add next"). Cancel plus new limit is exactly a replace's effect on the book.
+
+**Evidence.**
+- Every field of every message in the hand-written fixture is checked against the generating script. Also tested: malformed lengths, bad sides, unknown types, and `0xFFFFFFFF` prices and shares, which must decode as large positive numbers.
+- Replaying the fixture's `TEST` messages through `reconstruction_ops` → engine, with both invariant checkers on every operation, gives exactly the book the script documents (bid `2×150 @ 99.99`, ask `7×40 @ 100.02`), with 0 rejects and 0 trades.
+- **The real AAPL day** (not a committed test):
+  - 1,668,782 messages, **0 malformed**, 1,779,560 engine operations
+  - **0 rejects, 0 unresolved replaces, 0 engine-generated trades** (so the displayed book never crossed)
+  - **0 invariant violations** with the conservation checker on every operation
+  - peak 42,774 orders and 3,069 levels per side; empty at end of day
+  - informally, about 4.6M messages/s for decode plus reconstruction. The full conservation checker slows that to 135 s, because it re-sums each side's levels on every operation. That's fine for validation, but the replay tool should sample `check_book` and keep the full checker optional.
