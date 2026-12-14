@@ -4,7 +4,7 @@ Progress is tracked by milestone only.
 
 ## M1: Simple engine (v0.1.0)
 - [x] M1.1 Repo skeleton: CMake (C++20), presets, folder layout, `.gitignore`, `.clang-format`, README stub, empty ROADMAP/DESIGN docs
-- [ ] M1.2 Core types: `Side`, `MsgType`, `OrderMsg`, `Trade`, `EventSink` interface
+- [x] M1.2 Core types: `Side`, `MsgType`, `OrderMsg`, `Trade`, `EventSink` interface
 - [ ] M1.3 `PriceLevel`: FIFO queue of resting orders plus aggregate volume
 - [ ] M1.4 `OrderBook`: bids/asks as `std::map` (bids descending), order-ID → location index, add resting limit order, best bid/ask, depth query
 - [ ] M1.5 Limit order matching: price-time priority, partial fills, multi-level sweep, remainder rests

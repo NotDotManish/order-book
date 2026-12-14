@@ -1,0 +1,76 @@
+#pragma once
+
+#include <cstdint>
+#include <type_traits>
+
+namespace lob {
+
+// Prices are integer ticks; no floating point anywhere in the engine.
+using Price = std::int64_t;
+// Signed so that invalid (zero/negative) quantities from a source can be
+// represented and rejected rather than silently wrapping.
+using Qty = std::int64_t;
+// IDs come from the source (feed or file), not from the engine.
+using OrderId = std::uint64_t;
+// Source event time in nanoseconds (e.g. since midnight for LOBSTER). 0 if the
+// source has no timestamps. Not a wall-clock date.
+using Timestamp = std::int64_t;
+
+enum class Side : std::uint8_t { Buy = 0, Sell = 1 };
+
+[[nodiscard]] constexpr Side opposite(Side s) noexcept {
+    return s == Side::Buy ? Side::Sell : Side::Buy;
+}
+
+enum class MsgType : std::uint8_t {
+    Limit = 0,  // rest any unfilled remainder at `price`
+    Market = 1, // `price` ignored; unfilled remainder is cancelled, never rests
+    Cancel = 2, // full cancel of `id`; `side`, `price`, `qty` ignored
+};
+
+// One inbound instruction to the engine. Fixed-size and trivially copyable so it
+// can be memcpy'd through the lock-free queue (M4) without serialisation.
+struct OrderMsg {
+    OrderId id;
+    Price price;
+    Qty qty;
+    Timestamp ts;
+    Side side;
+    MsgType type;
+
+    [[nodiscard]] static constexpr OrderMsg limit(OrderId id, Side side, Price price, Qty qty,
+                                                  Timestamp ts = 0) noexcept {
+        return {id, price, qty, ts, side, MsgType::Limit};
+    }
+    [[nodiscard]] static constexpr OrderMsg market(OrderId id, Side side, Qty qty,
+                                                   Timestamp ts = 0) noexcept {
+        return {id, 0, qty, ts, side, MsgType::Market};
+    }
+    [[nodiscard]] static constexpr OrderMsg cancel(OrderId id, Timestamp ts = 0) noexcept {
+        return {id, 0, 0, ts, Side::Buy, MsgType::Cancel};
+    }
+
+    friend constexpr bool operator==(const OrderMsg&, const OrderMsg&) = default;
+};
+
+static_assert(std::is_trivially_copyable_v<OrderMsg>);
+static_assert(std::is_standard_layout_v<OrderMsg>);
+// 4 x 8-byte fields + 2 x 1-byte enums, padded to 8-byte alignment.
+static_assert(sizeof(OrderMsg) == 40, "OrderMsg layout changed; check queue/cache assumptions");
+
+// One execution between an incoming (aggressor) order and a resting order.
+// Always prints at the resting order's price.
+struct Trade {
+    OrderId aggressor_id;
+    OrderId resting_id;
+    Price price;
+    Qty qty;
+    Timestamp ts; // source time of the aggressor message
+    Side aggressor_side;
+
+    friend constexpr bool operator==(const Trade&, const Trade&) = default;
+};
+
+static_assert(std::is_trivially_copyable_v<Trade>);
+
+} // namespace lob
