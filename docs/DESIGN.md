@@ -513,3 +513,22 @@ Each new test was checked by breaking things on purpose. Changing one annotated 
 - **Golden output only.** It's cheap, but it only fixes the *final* text, and re-recording it after a change is too easy to do without thinking. Explicit expected books are reviewable against the script's comments.
 - **Random fuzzing of the bytes.** Byte prefixes are exhaustive and deterministic for this file size. Coverage-guided fuzzing (libFuzzer) is already on the "what I'd add next" list.
 - **Commit a slice of real AAPL data.** Ruled out in M3.1: redistribution isn't clearly allowed.
+
+## M4: Performance
+
+### M4.1 Throughput benchmark baseline
+
+**Chosen.** Google Benchmark (`bench/engine_bench.cpp`), with every benchmark structured the same way: replay a pre-built `std::vector<OrderMsg>` into a fresh engine with a no-op sink, timing only the `process()` loop. Results are in [BENCHMARKS.md](BENCHMARKS.md).
+
+- **Pre-built messages.** Generating or decoding messages inside the loop would measure the generator. The engine's real input is a stream of `OrderMsg`, so that is what is timed.
+- **Fresh engine per iteration, set up and torn down with the timer paused.** Each iteration does identical work, so later iterations don't run against a different (bigger, emptier) book. `PauseTiming` costs ~hundreds of ns, which is why every timed batch is ≥ 10⁵ messages, making its share < 0.01%.
+- **Real data through a capture hook.** `Replayer::record_to(&vec)` stores exactly the `OrderMsg`s a replay sends the engine, in both modes. The benchmark times the engine on the real AAPL day without decoding, mapping or validation in the loop. A separate `Replay/Full` benchmark times the whole replay layer, so the difference is the replay overhead (~18 ns per ITCH message). A test checks the recorded stream reproduces the replay's book.
+- **Synthetic stress isolates one cost each.** Adds with 1/100/10k levels (map depth), random-order cancels (cache misses on the index), sweeps of 1/10/100 levels (per-fill cost), and the differential test's random stream (shallow, trade-heavy). Each workload is run once with a counting sink before timing to check it does what it claims (trade count, final book size); a wrong workload is reported as an error, not a number.
+- **Median of 5 repetitions**, with the coefficient of variation shown, so noise is visible. Raw JSON (which carries date and host) stays in gitignored `results/raw/`; the cleaned table goes in BENCHMARKS.md.
+- **Not in the sanitizer presets** (`LOB_BUILD_BENCHMARKS=OFF`): sanitized timings are meaningless. A ctest runs every synthetic benchmark once so the code cannot rot.
+
+**Alternatives.**
+- **Time the whole loop including setup.** Simpler, but then "cancels" would mostly measure the adds that built the book.
+- **Pause timing per message.** The pause itself would cost more than the message.
+- **Measure through `replay_cli`.** It includes file I/O and validation; good as an end-to-end number but not as an engine baseline. (It is ~4× slower per mode than the replay layer alone, which the M4.7 profile should explain.)
+- **A hand-rolled `std::chrono` loop.** Works, but Google Benchmark gives repetitions, aggregates, iteration sizing, `DoNotOptimize` and JSON output, and it is already an approved dependency.

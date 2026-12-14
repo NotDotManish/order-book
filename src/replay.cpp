@@ -71,6 +71,9 @@ void Replayer::issue(IssueKind kind, const Event& e, OrderId ref, std::string wh
 
 void Replayer::send(const Event& e, const OrderMsg& m) {
     ++stats_.engine_messages;
+    if (record_ != nullptr) {
+        record_->push_back(m);
+    }
     tap_.captured.clear();
     tap_.rejected.clear();
     if (validation_.conservation) {

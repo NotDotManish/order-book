@@ -140,6 +140,10 @@ public:
     // End-of-stream checks (a final full check_book). Call once after the last message.
     void finish();
 
+    // Also append every OrderMsg sent to the engine to `*out` (nullptr: stop).
+    // Captures the exact engine input of a replay, e.g. for benchmarks.
+    void record_to(std::vector<OrderMsg>* out) noexcept { record_ = out; }
+
     [[nodiscard]] ReplayMode mode() const noexcept { return mode_; }
     [[nodiscard]] const ReplayStats& stats() const noexcept { return stats_; }
     [[nodiscard]] const OrderBook& book() const noexcept { return engine_.book(); }
@@ -182,6 +186,7 @@ private:
     MatchingEngine engine_;       // declared last: it holds a reference to tap_ or checker_
     ReplayStats stats_;
     Timestamp last_ts_ = 0;
+    std::vector<OrderMsg>* record_ = nullptr;
 };
 
 // Human-readable summary and mismatch report.
