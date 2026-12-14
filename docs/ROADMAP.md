@@ -29,7 +29,7 @@ Progress is tracked by milestone only.
 - [x] M3.1 Dataset: Nasdaq ITCH 5.0 sample day; download steps in `data/README.md`; framing reader and `itch_extract`; hand-written ITCH fixture (no real bytes committed)
 - [x] M3.2 ITCH message decoder into `OrderMsg` (add, execute, partial cancel, delete, replace)
 - [x] M3.3 Replay mapping: reconstruction mode and matching mode; document any unresolvable orders
-- [ ] M3.4 Validation: invariants after every message, references resolve, matching-mode trades equal feed executions; mismatch report
+- [x] M3.4 Validation: invariants after every message, references resolve, matching-mode trades equal feed executions; mismatch report
 - [ ] M3.5 `replay_cli` app with stats: messages per type, trades, mismatches, final book
 - [ ] M3.6 Tests on the committed hand-written ITCH fixture
 
