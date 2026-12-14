@@ -29,7 +29,7 @@ Stack: C++20, CMake, GoogleTest, Google Benchmark, pybind11, Python.
 
 Sub-milestone detail: [docs/ROADMAP.md](docs/ROADMAP.md).
 
-- [ ] M1: Simple engine (v0.1.0)
+- [x] M1: Simple engine (v0.1.0)
 - [ ] M2: Correctness (v0.2.0)
 - [ ] M3: Historical replay (v0.3.0)
 - [ ] M4: Performance and the lock-free queue (v0.4.0)
@@ -45,6 +45,8 @@ cmake --preset release        # or: debug, asan, tsan
 cmake --build --preset release
 ctest --preset release
 ```
+
+`ctest` runs the GoogleTest unit tests (`tests/`) and the `csv_driver` golden-output test. GoogleTest is fetched automatically on first configure. Pass `-DLOB_BUILD_TESTS=OFF` to skip it.
 
 ### csv_driver
 

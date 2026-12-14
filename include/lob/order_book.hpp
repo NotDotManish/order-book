@@ -88,7 +88,9 @@ public:
     }
 
 private:
-    [[nodiscard]] Levels& levels(Side side) noexcept { return side == Side::Buy ? bids_ : asks_; }
+    // Distinct name: a non-const overload of levels() would be picked (then fail access
+    // checks) for callers holding a non-const OrderBook.
+    [[nodiscard]] Levels& levels_mut(Side side) noexcept { return side == Side::Buy ? bids_ : asks_; }
     [[nodiscard]] static BookLevel best_of(const Levels& levels) noexcept;
 
     Levels bids_{PriceOrder{.descending = true}};
