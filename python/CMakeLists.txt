@@ -25,7 +25,8 @@ if(LOB_BUILD_TESTS)
   add_test(NAME python.unittest
     COMMAND ${Python_EXECUTABLE} -m unittest discover -s ${CMAKE_CURRENT_SOURCE_DIR}/tests -v)
   set_tests_properties(python.unittest PROPERTIES
-    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR};LOB_FIXTURE_DIR=${PROJECT_SOURCE_DIR}/data/fixtures"
+    # The compiled module (build dir) and the lob_backtest package (source dir).
+    ENVIRONMENT "PYTHONPATH=${CMAKE_CURRENT_BINARY_DIR}:${CMAKE_CURRENT_SOURCE_DIR};LOB_FIXTURE_DIR=${PROJECT_SOURCE_DIR}/data/fixtures"
     DEPENDS lob_python)
   # The example script must keep working (on the committed fixture).
   add_test(NAME python.example_replay_day

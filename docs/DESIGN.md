@@ -738,3 +738,36 @@ Each time, ThreadSanitizer reported a data race on the slot, and ctest failed al
 - **A Python iterator over events (`for ev in replay`).** Natural in Python, but it pays the boundary cost per message, and the backtest only needs a timer and fills.
 - **Callback-driven timer inside C++ (call Python every N ns of feed time).** Equivalent, but it inverts control; `run_until` keeps the strategy loop in plain Python, where it's easy to read and debug.
 - **Load the whole day into a NumPy array first.** Useful for analysis, but not needed to replay, and the replay already streams the file.
+
+### M5.3 Market-making strategy
+
+**Chosen.** `python/lob_backtest/strategy.py`: a pure quoting function plus a small order manager, independent of where fills come from (an `Engine` in tests, the replay in M5.4).
+
+- **Quotes.** reservation `r = mid − skew × inventory`; bid = floor-to-tick(`r − half_spread`), ask = ceil-to-tick(`r + half_spread`). All parameters are integers in ITCH price units except `skew` (price units per share).
+  - *Skew direction:* long inventory lowers both quotes, so the ask becomes more likely to fill and the bid less, which pulls inventory back toward zero. This is Avellaneda–Stoikov's reservation price with a constant coefficient instead of γσ²(T − t). It's simpler, has one parameter to sweep in M5.6, and the time-to-close term matters little for an intraday strategy that's flat-limited anyway.
+  - *Rounding outward:* floor the bid and ceil the ask, so tick rounding never quotes tighter than asked.
+  - *Post-only:* bid ≤ best ask − tick and ask ≥ best bid + tick. A market maker's edge is the spread it earns as liquidity provider; crossing would pay the spread instead. It also means the strategy is never the aggressor, which keeps the M5.4 fill model to one case: our resting orders being hit.
+  - *Hard limits:* quote sizes are clipped to `max_inventory − q` (bid) and `max_inventory + q` (ask), so even a complete fill of every live quote can't breach the limit. At the limit that side isn't quoted.
+  - *No two-sided market, no quotes:* without a mid there's no reference price.
+- **Order manager (`MarketMaker.requote`).** Diffs targets against live orders:
+  - same price → keep, so the order keeps its **queue position**, which is valuable under price-time priority
+  - same price, smaller allowed size → `reduce`, which also keeps the position (M3.2's `Reduce` message)
+  - new price → cancel and new order
+  - side not allowed → cancel
+
+  A partly filled order isn't topped up at the same price: re-adding size would mean a new order at the back of the queue.
+- **State from what it sends and the fills it receives.** The engine is synchronous, so the strategy updates live orders when it emits messages and listens only to `on_trade` (fills: inventory, cash, remaining) and `on_rejected` (defensive; never expected). It deliberately doesn't subscribe to `on_accepted`/`on_cancelled`: on a replay those fire for every one of ~1.7M feed messages, ~0.3–0.5 s of Python callbacks for no information.
+- **Strategy order IDs from 2⁶²**, disjoint from ITCH reference numbers (far smaller on any real day) and the replay's synthetic aggressors (2⁶³ | match). `owns(id)` is a range check.
+- **Tests:**
+  - quote arithmetic (symmetry, rounding, skew direction, post-only, limits, empty market, parameter validation)
+  - every `requote` diff case
+  - fills from a real `lob.Engine` updating inventory and cash
+  - a seeded run of 3,000 rounds of random aggressive flow, often larger than the quote size, checking |inventory| ≤ limit after every round and that the strategy's view of its orders matches the engine's book
+
+  Removing the size clipping fails four tests.
+
+**Alternatives.**
+- **Full Avellaneda–Stoikov** (reservation price and optimal spread from γ, σ, k and time to close). More parameters to estimate, and the volatility estimate adds model risk; the linear skew captures the inventory effect that M5.5 measures.
+- **Quote at the touch (join the best bid/ask) instead of mid ± spread.** Simpler, but the spread would be set by the market, not by the strategy, which removes the main parameter to study.
+- **Soft limits only (stronger skew near the limit).** It doesn't *guarantee* the bound; a hard clip does.
+- **Cancel/replace on every requote.** Simpler, but it would throw away queue priority every time, and in a price-time book that decides whether you get filled at all.
