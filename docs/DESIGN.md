@@ -532,3 +532,22 @@ Each new test was checked by breaking things on purpose. Changing one annotated 
 - **Pause timing per message.** The pause itself would cost more than the message.
 - **Measure through `replay_cli`.** It includes file I/O and validation; good as an end-to-end number but not as an engine baseline. (It is ~4× slower per mode than the replay layer alone, which the M4.7 profile should explain.)
 - **A hand-rolled `std::chrono` loop.** Works, but Google Benchmark gives repetitions, aggregates, iteration sizing, `DoNotOptimize` and JSON output, and it is already an approved dependency.
+
+### M4.2 Latency harness and histogram
+
+**Chosen.** A plain program (`bench/latency_bench.cpp`) that brackets every `process()` call with two `steady_clock` reads and records the difference in a log-linear histogram (`include/lob/latency_histogram.hpp`).
+
+- **Histogram layout.** 128 exact buckets for 0–127 ns, then 64 buckets per power of two up to 2⁶⁴: 3,776 counters (~30 KB), so values are within 1.6%. `record()` is one count-leading-zeros, a shift and an increment, with no allocation. A percentile walks the buckets once and returns the bucket's upper bound, so it never under-reports. Exact min, max and sum are kept on the side. Unit tests check that the buckets tile the whole range with no gaps, that the width bound holds, and that percentiles bracket the exact values of a sorted, heavy-tailed sample.
+- **Warm-up.** One full untimed pass of each stream before measuring, so the allocator has its memory, the page tables are populated, and the caches and branch predictors have seen the code. Each timed pass then starts from a fresh, empty engine, like the real day.
+- **Report the clock's limits with the results.** On Apple Silicon `steady_clock` ticks at 24 MHz (41.7 ns) and costs ~16 ns per read. There is no user-space cycle counter: the CPU's performance counters need root and private frameworks. So the tool measures and prints the resolution, the read cost and the distribution of an empty timed region before any result. The low percentiles are honest about their ±1-tick precision, and the tails, which are what latency work is about, are well resolved.
+- **Ranges over runs.** p50 through p99 repeat to within a tick. p99.9 and p99.99 move between runs, so BENCHMARKS.md gives ranges over three runs rather than one lucky or unlucky number.
+- **Release only.** The program refuses to run when built without `NDEBUG`, and its smoke ctest is only registered in Release builds.
+- **Performance core.** The thread asks macOS for QoS user-interactive so it is scheduled on a performance core. macOS has no hard CPU affinity; on Linux this would be `pthread_setaffinity_np` (listed under what I'd add next).
+
+**Alternatives.**
+- **Store every sample and sort.** Exact, but 8.9M samples × 8 bytes per workload is 71 MB of writes mixed into the measurement, which pollutes the caches the engine uses. The histogram is a few hot cache lines.
+- **Fixed-width 1 ns buckets.** Exact to the nanosecond, but either huge (to cover ms outliers) or with an overflow bucket that hides the tail.
+- **Time batches and divide.** Accurate mean, but no distribution, and the tail is the point.
+- **Google Benchmark.** It reports a per-iteration mean, not per-message percentiles.
+- **Subtract the clock overhead.** It can't be subtracted per sample when each sample is quantised to 42 ns; instead the floor is reported next to the results.
+- **HdrHistogram as a dependency.** Same idea, but it would need approval and is ~10× more code than needed here.
