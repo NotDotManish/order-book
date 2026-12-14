@@ -5,8 +5,8 @@
 #include "lob/types.hpp"
 
 #include <cstddef>
-#include <functional>
 #include <map>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -21,16 +21,24 @@ namespace lob {
 // book (the engine matches first and rests only the remainder).
 class OrderBook {
 public:
-    // Bids sorted high -> low and asks low -> high, so begin() is the best price on both sides.
-    using BidLevels = std::map<Price, PriceLevel, std::greater<Price>>;
-    using AskLevels = std::map<Price, PriceLevel, std::less<Price>>;
+    // Price ordering chosen at runtime so that bids (descending) and asks
+    // (ascending) share one map type, and therefore one iterator type that the
+    // index can store. The branch is perfectly predictable per map.
+    struct PriceOrder {
+        bool descending = false;
+        constexpr bool operator()(Price a, Price b) const noexcept {
+            return descending ? b < a : a < b;
+        }
+    };
+    // begin() is the best price on both sides.
+    using Levels = std::map<Price, PriceLevel, PriceOrder>;
 
-    // Where a resting order lives. `level` is stable: std::map never relocates
-    // nodes, and a level is erased only once it holds no orders.
+    // Where a resting order lives. Both iterators stay valid until that order
+    // (or, for `level`, the whole level) is erased: std::map and std::list are
+    // node-based, and a level is erased only once it holds no orders.
     struct Location {
         Side side;
-        Price price;
-        PriceLevel* level;
+        Levels::iterator level;
         PriceLevel::Handle handle;
     };
 
@@ -52,9 +60,13 @@ public:
     // Preconditions: that side is non-empty, max_qty > 0. O(1) amortised.
     Fill fill_best(Side resting_side, Qty max_qty);
 
+    // Remove a resting order. Returns its remaining qty, or nullopt if `id` is not
+    // resting. Erases the level if it becomes empty. O(1) average.
+    std::optional<Qty> cancel(OrderId id);
+
     // Best level on each side; BookLevel::empty() if that side has no orders. O(1).
-    [[nodiscard]] BookLevel best_bid() const noexcept;
-    [[nodiscard]] BookLevel best_ask() const noexcept;
+    [[nodiscard]] BookLevel best_bid() const noexcept { return best_of(bids_); }
+    [[nodiscard]] BookLevel best_ask() const noexcept { return best_of(asks_); }
     [[nodiscard]] TopOfBook top() const noexcept { return {best_bid(), best_ask()}; }
 
     // Up to `n` best levels on `side`, best first, as (price, total qty). O(n).
@@ -65,18 +77,22 @@ public:
     [[nodiscard]] const Location* find(OrderId id) const noexcept;
 
     [[nodiscard]] std::size_t order_count() const noexcept { return index_.size(); }
-    [[nodiscard]] std::size_t level_count(Side side) const noexcept {
-        return side == Side::Buy ? bids_.size() : asks_.size();
-    }
+    [[nodiscard]] std::size_t level_count(Side side) const noexcept { return levels(side).size(); }
     [[nodiscard]] bool empty() const noexcept { return index_.empty(); }
 
     // Read-only access to the level maps for invariant checks and tests.
-    [[nodiscard]] const BidLevels& bids() const noexcept { return bids_; }
-    [[nodiscard]] const AskLevels& asks() const noexcept { return asks_; }
+    [[nodiscard]] const Levels& bids() const noexcept { return bids_; }
+    [[nodiscard]] const Levels& asks() const noexcept { return asks_; }
+    [[nodiscard]] const Levels& levels(Side side) const noexcept {
+        return side == Side::Buy ? bids_ : asks_;
+    }
 
 private:
-    BidLevels bids_;
-    AskLevels asks_;
+    [[nodiscard]] Levels& levels(Side side) noexcept { return side == Side::Buy ? bids_ : asks_; }
+    [[nodiscard]] static BookLevel best_of(const Levels& levels) noexcept;
+
+    Levels bids_{PriceOrder{.descending = true}};
+    Levels asks_{PriceOrder{.descending = false}};
     std::unordered_map<OrderId, Location> index_;
 };
 
